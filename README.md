@@ -55,6 +55,23 @@ Mở web quản trị và đăng nhập bằng tài khoản mặc định: tên 
 
 Lần chạy đầu, phần mềm tạo sẵn vài sản phẩm mẫu. Dữ liệu nằm trong thư mục `data/`. Database của bản cũ được **tự nâng cấp** khi chạy bản mới, không mất dữ liệu.
 
+## Trên internet (Cloudflare, miễn phí)
+
+App vẫn chạy trên máy tính ở kho; Cloudflare mở 2 địa chỉ công khai, có HTTPS, không cần mở cổng modem:
+
+| Web | Địa chỉ |
+| --- | --- |
+| **TỔNG KHO** (quản trị) | https://tongkhokeng.kengbbq-hello.workers.dev |
+| **CHI NHÁNH ORDER** (đặt hàng) | https://orderkeng.kengbbq-hello.workers.dev |
+
+Cách hoạt động: khách mở địa chỉ `*.workers.dev` → **Worker** trên Cloudflare (code ở `cloudflare/worker.js`) → **Workers VPC** → **đường hầm `kengbbq`** (dịch vụ Windows *Cloudflared*, tự chạy khi bật máy) → app trên máy này (cổng 3000 / 3001). Worker gửi kèm IP thật của người dùng, nên giới hạn đăng nhập sai vẫn tính riêng từng người.
+
+- **Máy kho phải bật và có mạng.** Khi máy tắt, 2 địa chỉ hiện trang "Máy chủ ở kho đang tắt hoặc mất mạng".
+- **App tự chạy khi đăng nhập Windows** (lối tắt "TONG KHO Keng BBQ" trong thư mục Startup, chạy `chay.bat` thu nhỏ). Đừng tắt cửa sổ đó.
+- **Mã QR đặt hàng** dùng địa chỉ CHI NHÁNH ORDER ở trên (biến `SHOP_URL` trong `chay.bat`).
+- **Cập nhật Worker** sau khi sửa `cloudflare/worker.js`: trong thư mục `cloudflare`, chạy `npx.cmd wrangler deploy --env=""` (TỔNG KHO) và `npx.cmd wrangler deploy --env order` (CHI NHÁNH ORDER).
+- Workers VPC đang **miễn phí trong giai đoạn thử nghiệm (beta)** của Cloudflare; gói Worker miễn phí cho 100.000 lượt truy cập/ngày. Nếu sau này Cloudflare tính phí, có thể mua tên miền riêng và trỏ thẳng vào đường hầm.
+
 ## Mở và chạy bằng VS Code
 
 1. Mở VS Code → **File → Open Folder…** → chọn thư mục `quan-ly-cua-hang` (thư mục có file `server.js`, không chọn thư mục cha).

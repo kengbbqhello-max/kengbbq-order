@@ -400,5 +400,13 @@ test('sau Cloudflare Tunnel: giới hạn đăng nhập sai tính theo từng ng
     assert.equal(other.status, 200, 'chi nhánh khác không bị khóa theo');
     assert.match(other.headers.get('set-cookie'), /; Secure/, 'qua HTTPS của Cloudflare thì cookie có Secure');
     assert.doesNotMatch((await login('203.0.113.3', 'admin-test-pw', 'http')).headers.get('set-cookie'), /; Secure/, 'trong mạng LAN (http) vẫn đăng nhập được');
+    // Qua Worker workers.dev: IP thật và https gửi trong X-Client-IP / X-Client-Proto
+    const viaWorker = (ip, password) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Client-IP': ip, 'X-Client-Proto': 'https' },
+      body: JSON.stringify({ username: 'admin', password }) });
+    for (let i = 0; i < 10; i++) await viaWorker('198.51.100.7', 'sai');
+    assert.equal((await viaWorker('198.51.100.7', 'sai')).status, 429);
+    const ok = await viaWorker('198.51.100.8', 'admin-test-pw');
+    assert.equal(ok.status, 200, 'người khác qua Worker không bị khóa theo');
+    assert.match(ok.headers.get('set-cookie'), /; Secure/);
   } finally { srv.close(); db.close(); }
 });

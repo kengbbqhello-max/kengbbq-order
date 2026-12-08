@@ -1,0 +1,23 @@
+# 2 Worker dùng chung worker.js:
+#   tongkhokeng (TỔNG KHO, cổng 3000):        npx wrangler deploy
+#   orderkeng  (CHI NHÁNH ORDER, cổng 3001):  npx wrangler deploy --env order
+name = "tongkhokeng"
+main = "worker.js"
+compatibility_date = "2026-12-08"
+workers_dev = true
+
+[vars]
+PORT = "3000"
+
+[[vpc_services]]
+binding = "APP"
+service_id = "01a2579c-2bbe-7813-9d7e-ef5db0155c49" # tongkho-app → 127.0.0.1:3000
+
+[env.order]
+name = "orderkeng"
+workers_dev = true
+vars = { PORT = "3001" }
+
+[[env.order.vpc_services]]
+binding = "APP"
+service_id = "01a2579c-8f53-75b2-b931-131dc54cf667" # order-app → 127.0.0.1:3001

@@ -21,14 +21,21 @@ export function str(v, name, { max = 200, required = false } = {}) {
 // Bỏ dấu tiếng Việt + chữ thường để tìm "ba chi" ra "Ba chỉ bò", "MÌ" ra "mì".
 export const norm = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().trim();
 
+// Qua Cloudflare (Worker → đường hầm), yêu cầu tới từ chính máy này (127.0.0.1); Worker gửi kèm IP thật và https.
+// Chỉ tin 2 header này khi yêu cầu đến từ máy này, người trong mạng LAN không giả được.
+const fromTunnel = req => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+export const clientIp = req => (fromTunnel(req) && req.get('x-client-ip')) || req.ip;
+export const isHttps = req => req.secure || (fromTunnel(req) && req.get('x-client-proto') === 'https');
+
 // shortcut: giới hạn theo IP lưu trong RAM, mất khi khởi động lại; đủ cho 1 kho.
 export function rateLimit(max, windowMs, message) {
   const hits = new Map();
   return (req, res, next) => {
     const now = Date.now();
-    const list = (hits.get(req.ip) || []).filter(t => now - t < windowMs);
+    const ip = clientIp(req);
+    const list = (hits.get(ip) || []).filter(t => now - t < windowMs);
     if (list.length >= max) return res.status(429).json({ error: message });
-    list.push(now); hits.set(req.ip, list);
+    list.push(now); hits.set(ip, list);
     next();
   };
 }
@@ -78,7 +85,7 @@ export function setupAuth(app, db, { cookie, roles, rememberDays, home, wrongApp
     const days = remember ? rememberDays : 1;
     const token = crypto.randomBytes(32).toString('hex');
     db.prepare(`INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now','+${days} days'))`).run(token, u.id);
-    res.setHeader('Set-Cookie', `${cookie}=${token}; HttpOnly; SameSite=Lax; Path=/${remember ? `; Max-Age=${days * 86400}` : ''}${req.secure ? '; Secure' : ''}`);
+    res.setHeader('Set-Cookie', `${cookie}=${token}; HttpOnly; SameSite=Lax; Path=/${remember ? `; Max-Age=${days * 86400}` : ''}${isHttps(req) ? '; Secure' : ''}`);
     res.json({ user: { id: u.id, username: u.username, full_name: u.full_name, role: u.role }, home: home(u.role) });
   });
 
