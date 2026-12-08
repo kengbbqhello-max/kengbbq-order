@@ -1,0 +1,4 @@
+{
+  // Windows chặn chạy script trong PowerShell nên lệnh npm báo lỗi; thư mục này dùng Command Prompt.
+  "terminal.integrated.defaultProfile.windows": "Command Prompt"
+}

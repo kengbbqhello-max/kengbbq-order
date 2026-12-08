@@ -1,0 +1,25 @@
+{
+  // Bấm F5 (hoặc menu Run) để chạy. Chọn cấu hình ở ô trên cùng của khung "Run and Debug".
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Chạy app (TỔNG KHO + CHI NHÁNH ORDER)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/server.js",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      // Server chạy xong thì tự mở trang quản trị trong trình duyệt.
+      "serverReadyAction": { "pattern": "Web quản trị \\(nhân sự\\):\\s+(http://\\S+)", "uriFormat": "%s", "action": "openExternally" }
+    },
+    {
+      "name": "Chạy bài test",
+      "type": "node",
+      "request": "launch",
+      "runtimeArgs": ["--test"],
+      "program": "${workspaceFolder}/test/app.test.js",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    }
+  ]
+}

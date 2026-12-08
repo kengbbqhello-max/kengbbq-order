@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>In tem · TỔNG KHO</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/style.css">
+<style>
+  :root { --w: 50mm; --h: 30mm; }
+  #sheet { display: flex; flex-wrap: wrap; gap: 2mm; }
+  .pg { display: flex; gap: 2mm; padding: 2mm; border: 1px dashed var(--brown-200); border-radius: 6px; }
+  .tem { width: var(--w); height: var(--h); border: 1px dashed #bbb; padding: 1.2mm 1.5mm; display: flex; flex-direction: column;
+         align-items: center; justify-content: space-between; overflow: hidden; background: #fff; text-align: center; color: #000; }
+  .tem .n { font-size: 8.5pt; font-weight: 700; line-height: 1.1; max-height: 2.2em; overflow: hidden; }
+  .tem .d { font-size: 7pt; display: flex; justify-content: space-between; width: 100%; }
+  .tem .p { font-weight: 700; font-size: 8.5pt; }
+  .tem img { max-width: 100%; height: 42%; }
+  @media print {
+    @page { margin: 0; }
+    #sheet { gap: 0; display: block; }
+    .tem { border: none; page-break-inside: avoid; }
+    #sheet.a4 { display: flex; flex-wrap: wrap; gap: 2mm; }
+    .pg { border: none; padding: 0; border-radius: 0; break-after: page; }
+    .pg:last-child { break-after: auto; }
+  }
+</style>
+<style id="pageCss"></style>
+</head>
+<body>
+<main>
+  <div class="page-head no-print"><h1>In tem sản phẩm</h1></div>
+  <div class="card no-print">
+    <div class="row">
+      <div style="flex:3"><label for="pick">Thêm sản phẩm (gõ tên, SKU, mã vạch hoặc SKU lô — bấm chọn trong danh sách, hoặc Enter)</label><input id="pick" autocomplete="off" placeholder="VD: ba chỉ, SP001…"><div id="picks" class="pick-list" hidden></div></div>
+      <div><label for="size">Khổ tem</label><select id="size"><option value="50x30">50 × 30 mm</option><option value="40x30">40 × 30 mm</option><option value="35x22">35 × 22 mm</option><option value="70x40">70 × 40 mm</option></select></div>
+      <div><label for="mode">Kiểu máy in</label><select id="mode"><option value="1">Tem cuộn · 1 tem / trang</option><option value="2">Tem cuộn · 2 tem / trang (2 cột)</option><option value="3">Tem cuộn · 3 tem / trang (3 cột)</option><option value="a4">Giấy A4 decal (nhiều tem / trang)</option></select></div>
+    </div>
+    <div style="overflow-x:auto"><table style="margin-top:12px"><thead><tr><th>Sản phẩm</th><th>Lô (ngày nhập)</th><th>Giá</th><th>Số tem</th><th></th></tr></thead><tbody id="lines"></tbody></table></div>
+    <p class="muted">Mã vạch trên tem là SKU lô (SKU-YYMMDD), mỗi ngày nhập một mã riêng. Quét SKU lô ở quầy vẫn ra đúng sản phẩm.</p>
+    <p><button class="primary" id="print">🖨 In tem</button></p>
+  </div>
+  <div id="sheet"></div>
+</main>
+<script type="module">
+import { $, api, vnd, esc, toast, initPage, findProduct, matchProducts, addScanButton } from '/app.js';
+await initPage();
+const products = await api('/api/products');
+const dmy = d => d ? d.split('-').reverse().join('/') : '';
+const lotsCache = new Map();
+const lotsOf = async p => lotsCache.get(p.id) ?? lotsCache.set(p.id, await api(`/api/products/${p.id}/lots`)).get(p.id);
+const lines = []; // { p, lots, lot (lot_sku hoặc ''), n }
+
+function render() {
+  const [w, h] = $('#size').value.split('x');
+  document.documentElement.style.setProperty('--w', w + 'mm'); document.documentElement.style.setProperty('--h', h + 'mm');
+  $('#lines').innerHTML = lines.map((l, i) => `<tr><td>${esc(l.p.name)}<div class="muted">${esc(l.p.sku)}</div></td>
+    <td><select data-lot="${i}">${l.lots.map(x => `<option value="${esc(x.lot_sku)}" ${x.lot_sku === l.lot ? 'selected' : ''}>${esc(x.lot_sku)} · nhập ${dmy(x.received_date)} · còn ${x.qty_left}</option>`).join('')}
+      <option value="" ${l.lot ? '' : 'selected'}>Không theo lô (${esc(l.p.barcode || l.p.sku)})</option></select></td>
+    <td>${vnd(l.p.price)}</td><td><input type="number" min="1" max="500" value="${l.n}" data-n="${i}" style="width:80px"></td>
+    <td><button class="sm danger" data-del="${i}" aria-label="Bỏ dòng">✕</button></td></tr>`).join('')
+    || '<tr><td colspan="5" class="empty">Chọn sản phẩm cần in tem</td></tr>';
+  const mode = $('#mode').value, per = mode === 'a4' ? 0 : Number(mode), gap = 2;
+  // Khổ trang in = N tem đặt cạnh nhau (máy tem cuộn nhiều cột), hoặc A4.
+  $('#pageCss').textContent = per ? `@media print { @page { size: ${per * w + (per - 1) * gap}mm ${h}mm; margin: 0; } }` : '@media print { @page { size: A4; margin: 8mm; } }';
+  $('#sheet').className = per ? '' : 'a4';
+  const tems = lines.flatMap(l => {
+    const lot = l.lots.find(x => x.lot_sku === l.lot);
+    const code = lot ? lot.lot_sku : (l.p.barcode || l.p.sku);
+    return Array(l.n).fill(`<div class="tem"><div class="n">${esc(l.p.name)}</div>
+      <img alt="Mã vạch ${esc(code)}" src="/api/barcode.svg?text=${encodeURIComponent(code)}">
+      <div class="d"><span>${lot ? 'Nhập ' + dmy(lot.received_date) : ''}</span><span class="p">${vnd(l.p.price)}</span></div></div>`);
+  });
+  if (!per) { $('#sheet').innerHTML = tems.join(''); return; }
+  const pages = [];
+  for (let i = 0; i < tems.length; i += per) pages.push(`<div class="pg">${tems.slice(i, i + per).join('')}</div>`);
+  $('#sheet').innerHTML = pages.join('');
+}
+
+async function add(value, n = 1, p = null) {
+  const v = String(value).trim();
+  p ??= await findProduct(products, v);
+  if (!p) { // gõ một phần tên khớp nhiều sản phẩm → cho chọn
+    showPicks(); return toast(matchProducts(products, v).length ? 'Có nhiều sản phẩm khớp, hãy bấm chọn trong danh sách' : 'Không tìm thấy sản phẩm hoặc lô', true);
+  }
+  const lots = await lotsOf(p);
+  // Nếu mã quét/gõ là SKU lô thì chọn đúng lô đó, không thì lô nhập gần nhất.
+  const lot = lots.find(x => x.lot_sku.toLowerCase() === v.toLowerCase())?.lot_sku ?? lots[0]?.lot_sku ?? '';
+  const same = lines.find(l => l.p.id === p.id && l.lot === lot);
+  if (same) same.n += n; else lines.push({ p, lots, lot, n });
+  $('#pick').value = ''; $('#picks').hidden = true; render();
+}
+function showPicks() {
+  const hits = matchProducts(products, $('#pick').value).slice(0, 12);
+  $('#picks').hidden = !hits.length;
+  $('#picks').innerHTML = hits.map(p => `<button type="button" data-pick="${p.id}"><span>${esc(p.name)} <span class="muted">${esc(p.sku)}</span></span><span>${vnd(p.price)}</span></button>`).join('');
+}
+$('#pick').addEventListener('input', showPicks);
+$('#pick').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); add($('#pick').value).catch(err => toast(err.message, true)); } });
+$('#picks').onclick = e => { const id = Number(e.target.closest('[data-pick]')?.dataset.pick); if (id) add('', 1, products.find(p => p.id === id)); };
+addScanButton($('#pick'));
+$('#lines').onchange = e => {
+  const d = e.target.dataset;
+  if (d.n !== undefined) lines[d.n].n = Math.min(500, Math.max(1, Math.floor(Number(e.target.value) || 1)));
+  if (d.lot !== undefined) lines[d.lot].lot = e.target.value;
+  render();
+};
+$('#lines').onclick = e => { if (e.target.dataset.del !== undefined) { lines.splice(Number(e.target.dataset.del), 1); render(); } };
+$('#size').onchange = $('#mode').onchange = render;
+$('#print').onclick = () => { if (!lines.length) return toast('Chưa chọn sản phẩm', true); window.print(); };
+// Mở từ trang sản phẩm (?sku=) hoặc sau khi nhập kho (?lot=&n=)
+const q = new URLSearchParams(location.search);
+if (q.get('lot')) await add(q.get('lot'), Math.min(500, Number(q.get('n')) || 1));
+else if (q.get('sku')) await add(q.get('sku'));
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "CHI NHÁNH ORDER · Kẻng BBQ",
+  "short_name": "CN Order",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8f3ee",
+  "theme_color": "#47382b",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

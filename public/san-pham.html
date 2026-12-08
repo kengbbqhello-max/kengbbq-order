@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sản phẩm · TỔNG KHO</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/style.css">
+<style>
+  tr.group td { background: var(--brown-100); color: var(--brown-800); font-weight: 700; padding-top: 12px; }
+  tr.group .muted { font-weight: 400; }
+  .mv { display: inline-flex; gap: 2px; }
+  .mv button { padding: 3px 8px; min-width: 30px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="page-head"><h1>Sản phẩm</h1></div>
+  <div class="card row">
+    <div style="flex:3"><label for="q">Tìm theo tên, SKU hoặc quét mã vạch</label><input id="q" autofocus></div>
+    <div><label for="cat">Phân loại</label><select id="cat"><option value="">Tất cả</option></select></div>
+    <div><label><input type="checkbox" id="low"> Chỉ hàng dưới tồn min</label><label><input type="checkbox" id="all"> Hiện cả hàng ngừng bán</label></div>
+    <div style="flex:0 0 auto"><button class="editor" id="catBtn" hidden>🏷 Phân loại</button> <button class="primary editor" id="addBtn" hidden>+ Thêm sản phẩm</button></div>
+  </div>
+  <div class="card" style="overflow-x:auto">
+    <p class="muted editor" id="sortHint" hidden>Sản phẩm được chia theo phân loại. Bấm ▲ ▼ để sắp xếp thứ tự hiển thị (web đặt hàng của khách dùng đúng thứ tự này). Thứ tự phân loại đổi trong nút 🏷 Phân loại.</p>
+    <table><thead><tr><th>SKU</th><th>Mã vạch</th><th>Tên</th><th class="num">Giá bán</th><th class="num editor" hidden>Giá vốn</th><th class="num">Tồn</th><th class="num">Min</th><th></th></tr></thead>
+      <tbody id="list"></tbody></table>
+  </div>
+</main>
+<dialog id="dlg">
+  <form id="f" method="dialog">
+    <h2 id="ftitle">Thêm sản phẩm</h2>
+    <div class="row">
+      <div><label for="sku">SKU *</label><input id="sku" required maxlength="64"></div>
+      <div><label for="barcode">Mã vạch (để trống = dùng SKU)</label><input id="barcode" maxlength="64"></div>
+    </div>
+    <p><label for="name">Tên sản phẩm *</label><input id="name" required maxlength="200"></p>
+    <div class="row">
+      <div><label for="pcat">Phân loại</label><select id="pcat"></select></div>
+      <div style="flex:0 0 auto"><button type="button" id="newCat">+ Tạo phân loại</button></div>
+    </div>
+    <div class="row">
+      <div><label for="price">Giá bán (₫) *</label><input id="price" type="number" min="0" step="1" required></div>
+      <div><label for="cost">Giá vốn (₫)</label><input id="cost" type="number" min="0" step="1" value="0"></div>
+    </div>
+    <div class="row">
+      <div><label for="unit">Đơn vị</label><input id="unit" value="cái" maxlength="20"></div>
+      <div><label for="min">Tồn tối thiểu (min) *</label><input id="min" type="number" min="0" required placeholder="VD: 10"></div>
+      <div><label><input type="checkbox" id="active" style="width:auto" checked> Đang bán</label></div>
+    </div>
+    <p style="background:var(--brown-50);border-radius:14px;padding:12px 14px"><label style="display:flex;gap:8px;align-items:center;color:var(--text);font-size:.95rem;margin:0">
+      <input type="checkbox" id="market"> <b>Giá theo thời giá</b></label>
+      <span class="muted">Giá lên xuống theo ngày (thịt, hải sản…): nhân viên nhập giá bán / giá nhập mỗi lần lên đơn. Giá bán và giá vốn ở trên là <b>giá tham khảo</b>, tự cập nhật theo lần gần nhất.</span></p>
+    <p class="muted">Khi tồn kho xuống bằng hoặc dưới mức min, hệ thống hiện cảnh báo hết hàng. Tồn kho chỉ thay đổi qua Nhập kho, Báo hủy, Kiểm kho hoặc bán hàng, để giữ lịch sử đầy đủ.</p>
+    <p style="text-align:right"><button type="button" id="cancel">Hủy</button> <button class="primary" value="save">Lưu</button></p>
+  </form>
+</dialog>
+<dialog id="catDlg">
+  <h2>Phân loại sản phẩm</h2>
+  <p class="muted">Bấm ▲ ▼ để đổi thứ tự phân loại trên trang Sản phẩm và web đặt hàng.</p>
+  <form id="catForm" class="row"><div><label for="catName">Tên phân loại mới</label><input id="catName" required maxlength="100" placeholder="VD: Thịt bò, Rau nấm, Nước chấm"></div>
+    <div style="flex:0 0 auto"><button class="primary">+ Thêm</button></div></form>
+  <table style="margin-top:12px"><thead><tr><th>Phân loại</th><th class="num">Số sản phẩm</th><th></th></tr></thead><tbody id="catList"></tbody></table>
+  <p style="text-align:right"><button type="button" id="catClose">Đóng</button></p>
+</dialog>
+<script type="module">
+import { $, api, vnd, esc, toast, safe, initPage, refreshAlerts } from '/app.js';
+const me = await initPage();
+const canEdit = ['admin', 'kho'].includes(me.role);
+if (canEdit) document.querySelectorAll('.editor').forEach(el => (el.hidden = false));
+let list = [], editing = null, cats = [];
+const catOf = id => cats.find(c => c.id === id)?.name;
+async function loadCats() {
+  cats = await api('/api/categories');
+  const keep = $('#cat').value;
+  $('#cat').innerHTML = '<option value="">Tất cả</option><option value="0">Chưa phân loại</option>' + cats.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  $('#cat').value = keep;
+  $('#pcat').innerHTML = '<option value="">— Chưa phân loại —</option>' + cats.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  $('#catList').innerHTML = cats.map((c, i) => `<tr><td>${esc(c.name)}</td><td class="num">${c.n}</td>
+    <td style="text-align:right;white-space:nowrap"><span class="mv"><button class="sm" data-cmv="-1" data-cid="${c.id}" aria-label="Đưa ${esc(c.name)} lên" ${i ? '' : 'disabled'}>▲</button><button class="sm" data-cmv="1" data-cid="${c.id}" aria-label="Đưa ${esc(c.name)} xuống" ${i < cats.length - 1 ? '' : 'disabled'}>▼</button></span>
+      <button class="sm" data-ren="${c.id}">Đổi tên</button> <button class="sm danger" data-delcat="${c.id}">Xóa</button></td></tr>`).join('')
+    || '<tr><td colspan="3" class="empty">Chưa có phân loại nào</td></tr>';
+}
+// Tạo phân loại mới, trả về phân loại vừa tạo.
+async function createCat(name) {
+  const c = await api('/api/categories', { method: 'POST', body: { name } });
+  await loadCats(); toast(`Đã tạo phân loại "${c.name}"`); return c;
+}
+
+let canMove = false;
+const load = safe(async () => {
+  list = await api(`/api/products?q=${encodeURIComponent($('#q').value)}&all=${$('#all').checked ? 1 : 0}&low=${$('#low').checked ? 1 : 0}&category=${$('#cat').value}`);
+  // Chỉ cho sắp xếp khi đang xem đủ sản phẩm của phân loại (không tìm kiếm, không lọc tồn min).
+  canMove = canEdit && !$('#q').value.trim() && !$('#low').checked;
+  $('#sortHint').hidden = !canMove;
+  if (!list.length) { $('#list').innerHTML = '<tr><td colspan="8" class="empty">Không có sản phẩm</td></tr>'; return; }
+  const group = id => list.filter(x => x.category_id === id);
+  let prevCat;
+  $('#list').innerHTML = list.map(p => {
+    const g = group(p.category_id), i = g.indexOf(p);
+    const head = p.category_id !== prevCat ? `<tr class="group"><td colspan="8">${p.category_id ? esc(catOf(p.category_id)) : 'Chưa phân loại'} <span class="muted">· ${g.length} sản phẩm</span></td></tr>` : '';
+    prevCat = p.category_id;
+    return head + `<tr class="${p.stock <= p.low_stock && p.active ? 'low' : ''}" style="${p.active ? '' : 'opacity:.5'}"><td>${esc(p.sku)}</td><td>${esc(p.barcode || '')}</td>
+    <td>${esc(p.name)} <span class="muted">/ ${esc(p.unit)}</span>${p.active ? '' : ' <span class="badge">Ngừng bán</span>'}${p.market_price ? ' <span class="badge warn" title="Giá theo thời giá">Thời giá</span>' : ''}</td>
+    <td class="num">${p.market_price ? '<span class="muted">~</span> ' : ''}${vnd(p.price)}</td>${canEdit ? `<td class="num">${p.market_price ? '<span class="muted">~</span> ' : ''}${vnd(p.cost)}</td>` : ''}
+    <td class="num ${p.stock <= p.low_stock ? 'minus' : ''}">${p.stock === 0 ? '<span class="badge bad">Hết hàng</span>' : p.stock <= p.low_stock ? '⚠ ' + p.stock : p.stock}</td><td class="num muted">${p.low_stock}</td>
+    <td style="white-space:nowrap">${canMove ? `<span class="mv"><button class="sm" data-mv="-1" data-id="${p.id}" aria-label="Đưa ${esc(p.name)} lên" ${i ? '' : 'disabled'}>▲</button><button class="sm" data-mv="1" data-id="${p.id}" aria-label="Đưa ${esc(p.name)} xuống" ${i < g.length - 1 ? '' : 'disabled'}>▼</button></span> ` : ''}
+      ${canEdit ? `<button class="sm" data-edit="${p.id}">Sửa</button> <a class="sm" href="/in-tem.html?sku=${encodeURIComponent(p.sku)}">In tem</a>` : ''}</td></tr>`;
+  }).join('');
+});
+
+// Đổi chỗ 1 sản phẩm với sản phẩm kề trong cùng phân loại, lưu thứ tự cả nhóm.
+// shortcut: khi ẩn hàng ngừng bán, thứ tự của hàng ngừng bán có thể trùng số, xếp theo tên khi trùng; đủ dùng vì hàng ngừng bán không hiện cho khách.
+const move = safe(async (id, d) => {
+  const p = list.find(x => x.id === id), g = list.filter(x => x.category_id === p.category_id), i = g.indexOf(p);
+  if (!g[i + d]) return;
+  [g[i], g[i + d]] = [g[i + d], g[i]];
+  await api('/api/products/reorder', { method: 'POST', body: { ids: g.map(x => x.id) } });
+  await load();
+  document.querySelector(`[data-mv="${d}"][data-id="${id}"]`)?.focus(); // giữ con trỏ để bấm tiếp
+});
+
+function openForm(p) {
+  editing = p;
+  $('#ftitle').textContent = p ? 'Sửa sản phẩm' : 'Thêm sản phẩm';
+  $('#sku').value = p?.sku ?? ''; $('#barcode').value = p?.barcode ?? ''; $('#name').value = p?.name ?? '';
+  $('#price').value = p?.price ?? ''; $('#cost').value = p?.cost ?? 0; $('#unit').value = p?.unit ?? 'cái';
+  $('#min').value = p?.low_stock ?? ''; $('#active').checked = p ? !!p.active : true; $('#market').checked = !!p?.market_price;
+  $('#pcat').value = p?.category_id ?? ($('#cat').value > 0 ? $('#cat').value : ''); // thêm mới khi đang lọc: chọn sẵn phân loại đó
+  $('#dlg').showModal();
+}
+
+$('#f').onsubmit = safe(async e => {
+  e.preventDefault();
+  const body = { sku: $('#sku').value, barcode: $('#barcode').value, name: $('#name').value, price: Number($('#price').value),
+    cost: Number($('#cost').value || 0), unit: $('#unit').value, low_stock: $('#min').value === '' ? undefined : Number($('#min').value), active: $('#active').checked,
+    category_id: $('#pcat').value ? Number($('#pcat').value) : null, market_price: $('#market').checked };
+  await api(editing ? `/api/products/${editing.id}` : '/api/products', { method: editing ? 'PATCH' : 'POST', body });
+  $('#dlg').close(); toast('Đã lưu sản phẩm'); load(); refreshAlerts();
+});
+$('#cancel').onclick = () => $('#dlg').close();
+$('#addBtn').onclick = () => openForm(null);
+$('#list').onclick = e => {
+  const d = e.target.dataset;
+  if (d.edit) openForm(list.find(p => p.id == d.edit));
+  if (d.mv) move(Number(d.id), Number(d.mv));
+};
+let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
+$('#all').onchange = $('#low').onchange = $('#cat').onchange = load;
+$('#newCat').onclick = safe(async () => {
+  const name = prompt('Tên phân loại mới:'); if (!name?.trim()) return;
+  $('#pcat').value = (await createCat(name.trim())).id;
+});
+$('#catBtn').onclick = () => $('#catDlg').showModal();
+$('#catClose').onclick = () => $('#catDlg').close();
+$('#catForm').onsubmit = safe(async e => { e.preventDefault(); await createCat($('#catName').value); $('#catName').value = ''; });
+$('#catList').onclick = safe(async e => {
+  const ren = Number(e.target.dataset.ren), del = Number(e.target.dataset.delcat), cmv = Number(e.target.dataset.cmv);
+  if (cmv) { // đổi thứ tự phân loại
+    const ids = cats.map(c => c.id), i = ids.indexOf(Number(e.target.dataset.cid));
+    [ids[i], ids[i + cmv]] = [ids[i + cmv], ids[i]];
+    await api('/api/categories/reorder', { method: 'POST', body: { ids } });
+  } else if (ren) {
+    const name = prompt('Tên mới:', catOf(ren)); if (!name?.trim()) return;
+    await api('/api/categories/' + ren, { method: 'PATCH', body: { name } });
+  } else if (del) {
+    if (!confirm(`Xóa phân loại "${catOf(del)}"? Sản phẩm thuộc phân loại này sẽ về "Chưa phân loại".`)) return;
+    await api('/api/categories/' + del, { method: 'DELETE' });
+  } else return;
+  await loadCats(); load();
+});
+await loadCats();
+if (new URLSearchParams(location.search).get('low') === '1') $('#low').checked = true;
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Đặt hàng · CHI NHÁNH ORDER</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/shop.css">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/logo.png"><meta name="theme-color" content="#47382b">
+</head>
+<body class="shop" data-view="shop">
+<header class="s-top">
+  <div class="s-bar" id="sbar"></div>
+  <div class="s-hello"><span id="hi">Xin chào</span><b>Hôm nay chi nhánh cần đặt gì?</b></div>
+  <div class="s-search">
+    <input id="q" type="search" placeholder="Tìm sản phẩm: ba chỉ, nấm, nước lẩu…" aria-label="Tìm sản phẩm" autocomplete="off">
+    <div class="s-ship" id="shipLine"></div>
+  </div>
+</header>
+
+<div class="s-layout">
+  <aside class="s-side v-shop-side" aria-label="Phân loại"><h3>Phân loại</h3><div id="sideCats"></div></aside>
+
+  <main>
+    <section class="v-shop" aria-label="Sản phẩm">
+      <div class="promo">
+        <div class="p1"><b>Đặt hàng từ tổng kho, giao tận chi nhánh</b><span>Đặt bao nhiêu cũng được, kho xác nhận số giao thực tế</span><i aria-hidden="true">🔥</i></div>
+        <div class="p2"><b>Thanh toán khi nhận hàng</b><span>Kiểm hàng rồi mới trả tiền</span><i aria-hidden="true">🚚</i></div>
+      </div>
+      <nav class="chips" id="cats" aria-label="Phân loại sản phẩm"></nav>
+      <div id="list"></div>
+    </section>
+
+    <section class="v-profile card" aria-label="Tài khoản">
+      <div style="display:flex;gap:14px;align-items:center;margin-bottom:16px">
+        <span class="av" style="width:56px;height:56px;border-radius:18px;background:var(--grad-btn);color:#fff;display:grid;place-items:center;font-size:1.4rem;font-weight:800" id="avatar"></span>
+        <div><b id="pTitle" style="font-size:1.15rem"></b><div class="muted">Tài khoản chi nhánh</div></div>
+      </div>
+      <form id="profile">
+        <h2>Thông tin giao hàng</h2>
+        <p class="muted" id="profileHint">Nhập một lần, các lần đặt sau hệ thống tự dùng lại.</p>
+        <p><label for="pname">Tên người / chi nhánh nhận *</label><input id="pname" required maxlength="100"></p>
+        <p><label for="pphone">Số điện thoại *</label><input id="pphone" required type="tel" maxlength="20" autocomplete="tel"></p>
+        <p><label for="paddr">Địa chỉ giao hàng *</label><textarea id="paddr" required maxlength="300" rows="2" autocomplete="street-address"></textarea></p>
+        <button class="primary" style="width:100%;padding:14px">Lưu thông tin</button>
+      </form>
+      <div class="row" style="margin-top:14px"><a class="btn" href="/don.html">📋 Đơn của tôi</a><button type="button" class="danger" data-logout>Đăng xuất</button></div>
+    </section>
+  </main>
+
+  <aside class="v-cart" aria-label="Giỏ hàng">
+    <form class="card panel" id="checkout">
+      <h2 style="display:flex;justify-content:space-between;align-items:center">Giỏ hàng của bạn <span class="count" id="cartN"></span></h2>
+      <div id="cartItems"></div>
+      <div id="cartFoot">
+        <div class="shipbox" id="shipBox"></div>
+        <p><label for="note">Ghi chú cho kho</label><input id="note" maxlength="500" placeholder="VD: giao trước 10h"></p>
+        <div class="sum-row"><span>Tạm tính (<span id="sumN">0</span> sản phẩm)</span><span id="sumGoods">0 ₫</span></div>
+        <div class="sum-row"><span>Thanh toán</span><span>Khi nhận hàng</span></div>
+        <div class="sum-row total"><span>Tổng tạm tính</span><span id="sumTotal">0 ₫</span></div>
+        <p class="muted" style="font-size:.8rem">Kho kiểm hàng và xác nhận số lượng giao thực tế. Bill cuối cùng tính theo số lượng giao<span id="tgNote"> và giá thời giá lúc xác nhận</span>.</p>
+        <button class="primary" id="submit" style="width:100%;padding:15px;font-size:1.02rem">Đặt hàng</button>
+      </div>
+    </form>
+  </aside>
+</div>
+
+<div id="bar"><button class="primary" id="next" type="button"></button></div>
+
+<script type="module">
+import { $, api, vnd, esc, toast, safe, norm } from '/app.js';
+import { renderNav } from '/shell.js';
+
+let me = await api('/api/shop/me');
+const products = await api('/api/shop/products');
+const cart = new Map(JSON.parse(localStorage.getItem('cart') || '[]')); // product_id -> qty
+for (const id of cart.keys()) if (!products.find(p => p.id === id)) cart.delete(id);
+const catOf = p => p.category || 'Sản phẩm khác';
+const groups = [...new Set(products.map(catOf))]; // đúng thứ tự kho đã sắp xếp
+let curCat = ''; // '' = tất cả phân loại
+const hasProfile = () => me.phone && me.address;
+
+// Biểu tượng theo tên phân loại (sản phẩm chưa có ảnh).
+const ICONS = [[/uong|bia|ngot|suoi|nuoc tra|tra sua|soda/, '🥤'], [/hai san|tom|muc|ca |ca$|ngheu|so /, '🦐'], [/thit|bo|heo|ga|vit|suon|ba chi|de/, '🥩'],
+  [/rau|nam|cu|trai cay|hoa qua/, '🥬'], [/lau|sot|gia vi|cham|nuoc mam|tuong/, '🥫'], [/kho|mi|bun|banh|gao/, '🍜'], [/da|than|cui/, '🧊']];
+const iconOf = name => ICONS.find(([re]) => re.test(norm(name)))?.[1] || '📦';
+
+const qtyTotal = () => [...cart.values()].reduce((a, b) => a + b, 0);
+const total = () => [...cart].reduce((s, [id, q]) => s + (products.find(p => p.id === id)?.price || 0) * q, 0);
+const setQty = (id, q) => { q = Math.min(9999, Math.max(0, Math.floor(Number(q) || 0))); q ? cart.set(id, q) : cart.delete(id); render(); };
+
+// ---------- màn hình: shop (chọn hàng) · cart (giỏ hàng) · profile (tài khoản) ----------
+function show(view) {
+  if (!hasProfile() && view !== 'profile') view = 'profile'; // lần đầu: phải nhập thông tin giao hàng
+  document.body.dataset.view = view;
+  render(); scrollTo(0, 0);
+}
+addEventListener('hashchange', () => show(location.hash.slice(1) || 'shop'));
+
+const stepper = (p, q) => `<div class="step"><button type="button" data-d="-1" data-id="${p.id}" aria-label="Bớt ${esc(p.name)}">−</button>
+  <input inputmode="numeric" data-q="${p.id}" value="${q || ''}" placeholder="0" aria-label="Số lượng ${esc(p.name)}">
+  <button type="button" class="plus" data-d="1" data-id="${p.id}" aria-label="Thêm ${esc(p.name)}">+</button></div>`;
+
+function render() {
+  const view = document.body.dataset.view;
+  renderNav(view);
+  $('#hi').textContent = `Xin chào, ${me.full_name}`;
+  $('#avatar').textContent = (me.full_name || '?').trim().split(/\s+/).pop()[0]?.toUpperCase() || '?';
+  $('#pTitle').textContent = me.full_name;
+  const ship = hasProfile() ? `📍 Giao đến <b>${esc(me.full_name)}</b> · ${esc(me.address)}` : '📍 Chưa có địa chỉ giao hàng';
+  $('#shipLine').innerHTML = `${ship}<button type="button" data-goto="profile">Đổi</button>`;
+  $('#shipBox').innerHTML = hasProfile() ? `<div class="muted">Giao đến</div><b>${esc(me.full_name)}</b> · ${esc(me.phone)}<br>${esc(me.address)}
+    <button type="button" class="sm" data-goto="profile" style="margin-top:8px">Sửa thông tin</button>` : '';
+
+  // Phân loại: cột trái (máy tính lớn) và hàng biểu tượng (điện thoại / máy tính nhỏ)
+  const count = g => products.filter(p => !g || catOf(p) === g).length;
+  $('#cats').hidden = groups.length < 2;
+  $('#cats').innerHTML = ['', ...groups].map(g => `<button type="button" data-cat="${esc(g)}" class="${g === curCat ? 'on' : ''}" aria-pressed="${g === curCat}">
+    <i aria-hidden="true">${g ? iconOf(g) : '🍽️'}</i><span>${g ? esc(g) : 'Tất cả'}</span></button>`).join('');
+  $('#sideCats').innerHTML = ['', ...groups].map(g => `<button type="button" data-cat="${esc(g)}" class="${g === curCat ? 'on' : ''}" aria-pressed="${g === curCat}">
+    <span aria-hidden="true">${g ? iconOf(g) : '🍽️'}</span>${g ? esc(g) : 'Tất cả sản phẩm'}<span class="n">${count(g)}</span></button>`).join('');
+
+  // Sản phẩm, chia nhóm theo phân loại
+  const q = norm($('#q').value); // gõ không dấu vẫn tìm được
+  const shown = products.filter(p => norm(p.name).includes(q) && (!curCat || catOf(p) === curCat));
+  const byGroup = groups.map(g => [g, shown.filter(p => catOf(p) === g)]).filter(([, l]) => l.length);
+  $('#list').innerHTML = byGroup.map(([g, l]) => `<div class="sec-h"><h2>${iconOf(g)} ${esc(g)}</h2><span>${l.length} sản phẩm</span></div>
+    <div class="grid">${l.map(p => { const n = cart.get(p.id) || 0;
+      return `<article class="pc ${n ? 'in' : ''}"><div class="art" aria-hidden="true">${iconOf(catOf(p))}${n ? `<span class="tag">Đã chọn ${n}</span>` : ''}</div>
+        <div class="nm">${esc(p.name)}</div><div class="pr"><b>${p.market_price ? '~' : ''}${vnd(p.price)}</b><span>/ ${esc(p.unit)}</span></div>${p.market_price ? '<div class="tg">Giá tham khảo · chốt theo thời giá khi kho xác nhận</div>' : ''}
+        ${n ? stepper(p, n) : `<button type="button" class="primary add" data-d="1" data-id="${p.id}" aria-label="Thêm ${esc(p.name)} vào giỏ">+ Thêm vào giỏ</button>`}</article>`; }).join('')}</div>`).join('')
+    || `<div class="card empty">${q ? 'Không tìm thấy sản phẩm phù hợp' : 'Chưa có sản phẩm'}</div>`;
+
+  // Giỏ hàng
+  const n = qtyTotal();
+  $('#cartN').textContent = n; $('#cartN').hidden = !n;
+  $('#cartItems').innerHTML = [...cart].map(([id, qty]) => { const p = products.find(x => x.id === id);
+    return `<div class="ci"><div class="art" aria-hidden="true">${iconOf(catOf(p))}</div><div><div class="nm">${esc(p.name)}</div>
+      <div class="muted">${p.market_price ? '~' : ''}${vnd(p.price)} / ${esc(p.unit)}</div>${p.market_price ? '<div class="tg">Giá tham khảo · chốt theo thời giá khi kho xác nhận</div>' : ''}<div class="ln">${stepper(p, qty)}<b>${vnd(p.price * qty)}</b></div></div></div>`; }).join('')
+    || '<div class="empty-cart"><i aria-hidden="true">🛒</i>Giỏ hàng đang trống<br><a href="/#shop">Chọn hàng ngay →</a></div>';
+  $('#cartFoot').hidden = !n;
+  $('#tgNote').hidden = ![...cart.keys()].some(id => products.find(x => x.id === id)?.market_price);
+  $('#sumN').textContent = n; $('#sumGoods').textContent = $('#sumTotal').textContent = vnd(total());
+  $('#submit').textContent = `Đặt hàng · ${vnd(total())}`;
+  $('#bar').classList.toggle('has', !!n);
+  $('#next').innerHTML = `<span>🛒 Xem giỏ hàng · ${n} sản phẩm</span><b>${vnd(total())}</b>`;
+  localStorage.setItem('cart', JSON.stringify([...cart]));
+}
+
+// ---------- thao tác ----------
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-goto],[data-cat],button[data-id]'); if (!t) return;
+  if (t.dataset.goto) return (location.hash = t.dataset.goto);
+  if (t.dataset.cat !== undefined) {
+    curCat = t.dataset.cat; render();
+    if (innerWidth <= 900) $('#cats').scrollIntoView({ block: 'nearest' });
+    return;
+  }
+  const id = Number(t.dataset.id);
+  setQty(id, (cart.get(id) || 0) + Number(t.dataset.d));
+  if (Number(t.dataset.d) > 0 && (cart.get(id) || 0) === 1) navigator.vibrate?.(20);
+});
+// gõ số lượng trực tiếp (đặt sỉ), không giới hạn theo tồn kho
+document.addEventListener('change', e => { const id = Number(e.target.dataset.q); if (id) setQty(id, e.target.value); });
+let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(() => { if (document.body.dataset.view !== 'shop') location.hash = 'shop'; render(); }, 150); };
+$('#next').onclick = () => (location.hash = 'cart');
+
+$('#profile').onsubmit = safe(async e => {
+  e.preventDefault();
+  me = await api('/api/shop/me', { method: 'PATCH', body: { full_name: $('#pname').value, phone: $('#pphone').value, address: $('#paddr').value } });
+  toast('Đã lưu thông tin giao hàng');
+  location.hash = cart.size ? 'cart' : 'shop';
+  show(location.hash.slice(1));
+});
+
+$('#checkout').onsubmit = async e => {
+  e.preventDefault();
+  if (!cart.size) return toast('Giỏ hàng đang trống', true);
+  if (!hasProfile()) return (location.hash = 'profile');
+  $('#submit').disabled = true;
+  try {
+    const o = await api('/api/shop/orders', { method: 'POST', body: { note: $('#note').value, items: [...cart].map(([product_id, qty]) => ({ product_id, qty })) } });
+    localStorage.removeItem('cart');
+    location.href = '/don.html?id=' + o.id;
+  } catch (err) { toast(err.message, true); } finally { $('#submit').disabled = false; }
+};
+
+$('#pname').value = me.full_name; $('#pphone').value = me.phone; $('#paddr').value = me.address;
+$('#profileHint').textContent = hasProfile() ? 'Nhập một lần, các lần đặt sau hệ thống tự dùng lại.' : 'Chào mừng! Nhập thông tin giao hàng một lần để bắt đầu đặt hàng.';
+show(location.hash.slice(1) || 'shop');
+</script>
+</body>
+</html>

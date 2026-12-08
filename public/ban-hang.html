@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bán tại quầy · TỔNG KHO</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/style.css">
+<style>
+  #scan { font-size: 1.2rem; padding: 12px; }
+  .total { display: flex; justify-content: space-between; font-size: 1.3rem; font-weight: 700; margin: 12px 0; }
+  .qty { width: 64px; text-align: center; }
+  .price-in { width: 130px; text-align: right; padding: 7px 10px; margin-top: 6px; border-color: var(--flame); background: #fff8f1; }
+  .fifo-warn { border: 2px solid var(--flame); background: #fff4ea; color: #7a3a0c; border-radius: 12px; padding: 12px 14px; margin-top: 12px; display: flex; gap: 10px; align-items: flex-start; }
+  .fifo-warn b { color: #5c2a06; }
+  .fifo-warn button { margin-left: auto; }
+  .lot-tag { font-size: .78rem; color: var(--muted); }
+  .lot-tag.warn { color: #a3470b; font-weight: 600; }
+  .pay-choice { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .pay-choice label { flex: 1 1 140px; display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; color: var(--text); font-size: .95rem; cursor: pointer; margin: 0; }
+  .pay-choice label:has(input:checked) { border-color: var(--brand); background: var(--brand-weak); font-weight: 600; }
+  #receipt { display: none; }
+  @media print {
+    body > *:not(#receipt) { display: none !important; }
+    #receipt { display: block; width: 72mm; font-size: 12px; font-family: monospace; }
+    #receipt table td { padding: 2px 0; border: none; }
+  }
+</style>
+</head>
+<body>
+<main class="grid2">
+  <section>
+    <div class="card">
+      <label for="scan">Quét mã vạch (máy quét hoặc nút 📷 Quét bằng camera điện thoại), hoặc gõ tên / SKU rồi nhấn Enter</label>
+      <input id="scan" autocomplete="off" placeholder="Đưa con trỏ vào đây rồi quét mã…" autofocus>
+      <div class="fifo-warn" id="fifoWarn" role="alert" hidden><span style="font-size:1.4rem">⚠</span><div id="fifoMsg"></div><button type="button" class="sm" id="fifoClose">Đã hiểu</button></div>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Giỏ hàng</h2>
+    <table><thead><tr><th>Sản phẩm</th><th>SL</th><th class="num">Tiền</th><th></th></tr></thead><tbody id="cart"></tbody></table>
+    <div class="total"><span>Tổng cộng</span><span id="total">0 ₫</span></div>
+    <p><label for="cust">Khách hàng</label><select id="cust"><option value="">Khách lẻ</option></select></p>
+    <div class="pay-choice">
+      <label><input type="radio" name="pay" value="paid" checked> Đã thanh toán</label>
+      <label><input type="radio" name="pay" value="unpaid"> Chưa thanh toán (ghi nợ)</label>
+    </div>
+    <div id="paidBox">
+      <p><label for="paid">Tiền khách đưa (để trống = đúng số tiền)</label><input id="paid" inputmode="numeric" placeholder="0"></p>
+      <p class="muted" id="change"></p>
+    </div>
+    <p class="muted" id="debtHint" hidden>Đơn được ghi vào công nợ của khách, thu tiền sau ở mục Khách hàng.</p>
+    <p id="cnameBox"><label for="cname">Tên khách (không bắt buộc)</label><input id="cname" maxlength="100"></p>
+    <button class="primary" id="pay" style="width:100%;padding:14px">Thanh toán (F9)</button>
+    <button id="clear" style="width:100%;margin-top:8px">Xóa giỏ</button>
+  </section>
+</main>
+<div id="receipt"></div>
+<script type="module">
+import { $, api, vnd, esc, time, toast, safe, initPage, addScanButton, productSearch } from '/app.js';
+await initPage();
+const cart = new Map(); // product_id -> { p, qty, lots: Map(lot_id -> { lot, n }), warn }
+const dmy = d => d ? d.split('-').reverse().join('/') : '';
+
+function render() {
+  let total = 0;
+  $('#cart').innerHTML = [...cart.values()].map(({ p, qty, lots, warn, price }) => {
+    const unit = p.market_price ? price : p.price; // thời giá: giá nhân viên nhập lúc bán
+    total += unit * qty;
+    const lotInfo = [...lots.values()].map(({ lot, n }) => `${esc(lot.lot_sku)} ×${n}`).join(', ');
+    return `<tr><td>${esc(p.name)}${p.market_price
+        ? `<div class="muted"><span class="badge warn">Thời giá</span> · còn ${p.stock}</div><input class="price-in" inputmode="numeric" data-price="${p.id}" value="${price}" aria-label="Đơn giá ${esc(p.name)} lúc bán">`
+        : `<div class="muted">${vnd(p.price)} · còn ${p.stock}</div>`}
+      ${lotInfo ? `<div class="lot-tag ${warn ? 'warn' : ''}">${warn ? '⚠ ' : ''}Lô: ${lotInfo}</div>` : ''}</td>
+      <td><input class="qty" type="number" min="1" max="${p.stock}" value="${qty}" data-id="${p.id}"></td>
+      <td class="num">${vnd(unit * qty)}</td><td><button class="sm danger" data-del="${p.id}" aria-label="Xóa">✕</button></td></tr>`;
+  }).join('') || '<tr><td colspan="4" class="empty">Chưa có sản phẩm</td></tr>';
+  $('#total').textContent = vnd(total);
+  const paid = Number($('#paid').value.replace(/\D/g, ''));
+  $('#change').textContent = paid ? (paid >= total ? `Tiền thối lại: ${vnd(paid - total)}` : `Còn thiếu: ${vnd(total - paid)}`) : '';
+  return total;
+}
+
+function add(p) {
+  if (p.stock <= 0) return toast(`"${p.name}" đã hết hàng`, true);
+  const item = cart.get(p.id) || { p, qty: 0, lots: new Map(), warn: false, price: p.price }; // price: điền sẵn giá gần nhất
+  if (item.qty + 1 > p.stock) return toast(`"${p.name}" chỉ còn ${p.stock}`, true);
+  item.qty++; item.p = p;
+  if (p.lot) { // quét tem lô: nhớ lô để trừ đúng lô khi thanh toán
+    const l = item.lots.get(p.lot.id) || { lot: p.lot, n: 0 };
+    l.n++; item.lots.set(p.lot.id, l);
+    // Nhập trước xuất trước: lô cũ hơn còn hàng mà lại quét lô mới → cảnh báo, vẫn cho bán.
+    if (p.older_lots?.length) {
+      item.warn = true;
+      $('#fifoMsg').innerHTML = `<b>Chưa xuất hết lô cũ!</b> Đang bán <b>${esc(p.name)}</b> lô <code>${esc(p.lot.lot_sku)}</code> (nhập ${dmy(p.lot.received_date)}),
+        trong khi lô nhập trước vẫn còn: ${p.older_lots.map(l => `<code>${esc(l.lot_sku)}</code> (nhập ${dmy(l.received_date)}, còn ${l.qty_left})`).join(', ')}.
+        <br>Nên lấy hàng lô cũ trước. Sản phẩm vẫn được thêm vào giỏ.`;
+      $('#fifoWarn').hidden = false;
+      navigator.vibrate?.([120, 60, 120]);
+    }
+  }
+  cart.set(p.id, item);
+  render();
+}
+
+// Gõ tên / SKU: gợi ý sản phẩm hiện ngay khi gõ. Enter hoặc máy quét: tìm theo mã vạch, SKU, SKU lô (kèm cảnh báo lô).
+productSearch($('#scan'), add);
+addScanButton($('#scan'));
+$('#cart').onchange = e => {
+  const pid = Number(e.target.dataset.price);
+  if (pid) { cart.get(pid).price = Math.max(0, Math.floor(Number(e.target.value.replace(/D/g, '')) || 0)); return render(); }
+  const id = Number(e.target.dataset.id); if (!id) return;
+  const item = cart.get(id); const q = Math.floor(Number(e.target.value));
+  if (q < 1) cart.delete(id); else if (q > item.p.stock) { toast(`Chỉ còn ${item.p.stock}`, true); } else item.qty = q;
+  render();
+};
+$('#cart').onclick = e => { const id = e.target.dataset.del; if (id) { cart.delete(Number(id)); render(); } };
+$('#paid').oninput = render;
+$('#fifoClose').onclick = () => { $('#fifoWarn').hidden = true; $('#scan').focus(); };
+$('#clear').onclick = () => { cart.clear(); $('#fifoWarn').hidden = true; $('#paid').value = ''; render(); $('#scan').focus(); };
+
+// Khách hàng: chọn từ danh sách (mở từ trang Khách hàng → "Tạo đơn bán" thì chọn sẵn).
+// shortcut: tải toàn bộ khách vào 1 ô chọn, ổn tới vài trăm khách; nhiều hơn thì đổi sang ô tìm kiếm.
+const customers = await api('/api/customers');
+$('#cust').innerHTML += customers.map(c => `<option value="${c.id}">${esc(c.full_name)}${c.phone ? ' · ' + esc(c.phone) : ''}${c.debt ? ' (nợ ' + vnd(c.debt) + ')' : ''}</option>`).join('');
+const preset = new URLSearchParams(location.search).get('customer');
+if (preset) $('#cust').value = preset;
+const payStatus = () => document.querySelector('[name=pay]:checked').value;
+function syncPay() {
+  const unpaid = payStatus() === 'unpaid';
+  $('#paidBox').hidden = unpaid; $('#debtHint').hidden = !unpaid; $('#cnameBox').hidden = !!$('#cust').value;
+}
+document.querySelectorAll('[name=pay]').forEach(r => (r.onchange = syncPay));
+$('#cust').onchange = syncPay;
+syncPay();
+
+const pay = safe(async () => {
+  if (!cart.size) return toast('Giỏ hàng trống', true);
+  const noPrice = [...cart.values()].find(i => i.p.market_price && !i.price);
+  if (noPrice) return toast(`Nhập đơn giá thời giá cho "${noPrice.p.name}"`, true);
+  if (payStatus() === 'unpaid' && !$('#cust').value) return toast('Bán chưa thanh toán (ghi nợ) cần chọn khách hàng', true);
+  const paidRaw = $('#paid').value.replace(/\D/g, '');
+  $('#pay').disabled = true;
+  try {
+    const o = await api('/api/pos/checkout', { method: 'POST', body: {
+      // Tách theo lô đã quét; phần còn lại (gõ tên, sửa số lượng) để server xuất FIFO.
+      items: [...cart.values()].flatMap(({ p, qty, lots, price }) => {
+        let rest = qty; const out = [];
+        for (const { lot, n } of lots.values()) { const k = Math.min(n, rest); if (k) out.push({ product_id: p.id, qty: k, lot_id: lot.id, price }); rest -= k; }
+        if (rest) out.push({ product_id: p.id, qty: rest, price });
+        return out;
+      }),
+      paid: paidRaw ? Number(paidRaw) : null, customer_name: $('#cust').value ? '' : $('#cname').value,
+      customer_id: $('#cust').value || null, pay_status: payStatus(),
+    }});
+    printReceipt(o);
+    cart.clear(); $('#fifoWarn').hidden = true; $('#paid').value = ''; $('#cname').value = ''; render();
+    document.querySelector('[name=pay][value=paid]').checked = true; syncPay();
+    toast(`Đã bán xong đơn ${o.code}`);
+  } finally { $('#pay').disabled = false; $('#scan').focus(); }
+});
+$('#pay').onclick = pay;
+document.addEventListener('keydown', e => { if (e.key === 'F9') { e.preventDefault(); pay(); } });
+
+function printReceipt(o) {
+  const shop = $('#receipt');
+  shop.innerHTML = `<div style="text-align:center"><b>HÓA ĐƠN BÁN HÀNG</b><br>${esc(o.code)} · ${time(o.created_at)}</div><hr>
+    <table>${o.items.map(i => `<tr><td colspan="2">${esc(i.name)}</td></tr><tr><td>${i.qty} x ${vnd(i.price)}</td><td style="text-align:right">${vnd(i.qty * i.price)}</td></tr>`).join('')}</table><hr>
+    ${o.customer_name ? `<p>Khách: ${esc(o.customer_name)}</p>` : ''}
+    <table><tr><td>Tổng cộng</td><td style="text-align:right"><b>${vnd(o.total)}</b></td></tr>
+    ${o.paid >= o.total ? `<tr><td>Khách đưa</td><td style="text-align:right">${vnd(o.paid)}</td></tr>
+    <tr><td>Tiền thối</td><td style="text-align:right">${vnd(o.paid - o.total)}</td></tr>`
+      : `<tr><td><b>CHƯA THANH TOÁN</b></td><td style="text-align:right">Ghi nợ ${vnd(o.total - o.paid)}</td></tr>`}</table>
+    <p style="text-align:center">Cảm ơn quý khách!</p>`;
+  if (confirm('In hóa đơn?')) window.print();
+}
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kho · TỔNG KHO</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="page-head"><h1>Kho hàng</h1><a class="btn primary" href="/nhap-hang.html">📥 Nhập hàng</a></div>
+  <div class="grid2" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr))">
+    <form class="card" id="adjForm">
+      <h2>Điều chỉnh tồn (kiểm kho)</h2>
+      <p><label for="adjProduct">Sản phẩm</label><input id="adjProduct" autocomplete="off" required placeholder="Gõ tên, SKU hoặc quét mã…"></p>
+      <p class="muted" id="adjCurrent"></p>
+      <div class="row">
+        <div><label for="adjStock">Tồn thực tế đếm được</label><input id="adjStock" type="number" min="0" required></div>
+        <div><label for="adjNote">Lý do *</label><input id="adjNote" required maxlength="500" placeholder="VD: kiểm kho cuối tháng, hàng hỏng"></div>
+      </div>
+      <p><button class="primary">Lưu điều chỉnh</button></p>
+      <p class="muted">Chênh lệch giữa tồn thực tế và tồn trên hệ thống (lý thuyết) được ghi lại và hiện trên Dashboard.</p>
+    </form>
+    <form class="card" id="woForm">
+      <h2>Báo hủy hàng</h2>
+      <p><label for="woProduct">Sản phẩm</label><input id="woProduct" autocomplete="off" required placeholder="Gõ tên, SKU hoặc quét mã…"></p>
+      <p class="muted" id="woCurrent"></p>
+      <div class="row">
+        <div><label for="woQty">Số lượng hủy</label><input id="woQty" type="number" min="1" required></div>
+        <div><label for="woReason">Lý do *</label><select id="woReason"><option>Hư hỏng</option><option>Hết hạn sử dụng</option><option>Đổ vỡ</option><option>Khác</option></select></div>
+      </div>
+      <p><label for="woNote">Ghi chú thêm</label><input id="woNote" maxlength="400" placeholder="VD: thịt bị rã đông, lô BO01-261201"></p>
+      <p><button class="danger">Ghi nhận hủy hàng</button></p>
+    </form>
+  </div>
+  <datalist id="plist"></datalist>
+
+  <div class="card">
+    <h2>Lịch sử tăng / giảm tồn kho</h2>
+    <div class="row">
+      <div><label for="hProduct">Sản phẩm</label><input id="hProduct" list="plist" autocomplete="off" placeholder="Tất cả"></div>
+      <div><label for="hReason">Loại</label><select id="hReason"><option value="">Tất cả</option><option value="nhap_kho">Nhập kho</option>
+        <option value="ban_quay">Bán tại quầy</option><option value="don_online">Đơn online</option><option value="huy_don">Hủy đơn (hoàn kho)</option><option value="dieu_chinh">Kiểm kho (lệch)</option><option value="huy_hang">Báo hủy hàng</option><option value="tra_hang">Khách trả hàng</option><option value="tra_ncc">Trả hàng NCC</option></select></div>
+      <div><label for="hFrom">Từ ngày</label><input id="hFrom" type="date"></div>
+      <div><label for="hTo">Đến ngày</label><input id="hTo" type="date"></div>
+    </div>
+    <div style="overflow-x:auto;margin-top:12px">
+      <table><thead><tr><th>Thời gian</th><th>Sản phẩm</th><th>Loại</th><th class="num">Thay đổi</th><th class="num">Tồn sau</th><th>Chứng từ / ghi chú</th><th>Người làm</th></tr></thead>
+        <tbody id="hist"></tbody></table>
+    </div>
+  </div>
+</main>
+<script type="module">
+import { $, api, esc, time, toast, safe, initPage, refreshAlerts, findProduct, addScanButton, productSearch } from '/app.js';
+await initPage();
+const REASON = { nhap_kho: 'Nhập kho', ban_quay: 'Bán tại quầy', don_online: 'Đơn online', huy_don: 'Hủy đơn', dieu_chinh: 'Kiểm kho (lệch)', huy_hang: 'Báo hủy hàng', tra_hang: 'Khách trả hàng', tra_ncc: 'Trả hàng NCC' };
+let products = [];
+const label = p => `${p.sku} — ${p.name}`;
+// Nhận "SKU — tên", SKU hoặc mã vạch.
+const find = v => { v = v.trim(); return products.find(p => label(p) === v || p.sku.toLowerCase() === v.toLowerCase() || p.barcode === v); };
+
+const loadProducts = async () => {
+  products = await api('/api/products');
+  $('#plist').innerHTML = products.map(p => `<option value="${esc(label(p))}">`).join('');
+};
+
+// Kiểm kho / báo hủy: gợi ý sản phẩm khi gõ, hoặc quét mã; chọn xong hiện tồn hiện tại.
+const chosen = {};
+const choose = (id, p) => {
+  chosen[id] = p; $(id).value = label(p);
+  $(id === '#adjProduct' ? '#adjCurrent' : '#woCurrent').textContent = `${id === '#adjProduct' ? 'Tồn trên hệ thống' : 'Tồn hiện tại'}: ${p.stock} ${p.unit}`;
+};
+// Sản phẩm đã chọn (nếu ô vẫn đúng tên đó), không thì tìm theo chữ trong ô.
+const picked = async id => chosen[id] && $(id).value === label(chosen[id]) ? chosen[id] : findProduct(products, $(id).value);
+for (const id of ['#adjProduct', '#woProduct']) {
+  productSearch($(id), p => choose(id, p), { keep: true });
+  addScanButton($(id), async code => {
+    const p = await findProduct(products, code); if (!p) return toast(`Không tìm thấy sản phẩm có mã "${code}"`, true);
+    choose(id, p);
+  });
+}
+// Quay lại tab này (vd. vừa tạo sản phẩm ở tab khác) thì tải lại danh sách sản phẩm.
+addEventListener('focus', () => loadProducts().catch(() => {}));
+
+// ---- điều chỉnh ----
+$('#adjProduct').oninput = () => { const p = find($('#adjProduct').value); $('#adjCurrent').textContent = p ? `Tồn trên hệ thống: ${p.stock} ${p.unit}` : ''; };
+$('#adjForm').onsubmit = safe(async e => {
+  e.preventDefault();
+  const p = await picked('#adjProduct'); if (!p) return toast('Chọn sản phẩm trong danh sách', true);
+  await api('/api/stock-adjust', { method: 'POST', body: { product_id: p.id, new_stock: Number($('#adjStock').value), note: $('#adjNote').value } });
+  $('#adjForm').reset(); $('#adjCurrent').textContent = ''; toast('Đã điều chỉnh tồn kho'); await loadProducts(); loadHist(); refreshAlerts();
+});
+
+// ---- báo hủy ----
+$('#woProduct').oninput = () => { const p = find($('#woProduct').value); $('#woCurrent').textContent = p ? `Tồn hiện tại: ${p.stock} ${p.unit}` : ''; };
+$('#woForm').onsubmit = safe(async e => {
+  e.preventDefault();
+  const p = await picked('#woProduct'); if (!p) return toast('Chọn sản phẩm trong danh sách', true);
+  const qty = Number($('#woQty').value);
+  if (!confirm(`Hủy ${qty} ${p.unit} "${p.name}"? Kho sẽ bị trừ.`)) return;
+  await api('/api/stock-writeoff', { method: 'POST', body: { product_id: p.id, qty, note: [$('#woReason').value, $('#woNote').value].filter(Boolean).join(' — ') } });
+  $('#woForm').reset(); $('#woCurrent').textContent = ''; toast('Đã ghi nhận hủy hàng'); await loadProducts(); loadHist(); refreshAlerts();
+});
+
+// ---- lịch sử ----
+const loadHist = safe(async () => {
+  const p = find($('#hProduct').value);
+  const q = new URLSearchParams({ reason: $('#hReason').value, from: $('#hFrom').value, to: $('#hTo').value });
+  if (p) q.set('product_id', p.id);
+  const rows = await api('/api/stock-moves?' + q);
+  $('#hist').innerHTML = rows.map(m => `<tr><td>${time(m.created_at)}</td><td>${esc(m.name)}<div class="muted">${esc(m.sku)}</div></td>
+    <td>${REASON[m.reason]}</td><td class="num ${m.delta > 0 ? 'plus' : 'minus'}">${m.delta > 0 ? '+' : ''}${m.delta}</td><td class="num">${m.balance_after}</td>
+    <td>${m.order_code ? esc(m.order_code) : m.stock_in_id ? 'Đơn nhập #' + m.stock_in_id : ''} ${m.lot_sku ? `<code>${esc(m.lot_sku)}</code>` : ''} <span class="muted">${esc(m.note)}</span></td>
+    <td>${esc(m.user_name || '')}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Chưa có thay đổi nào</td></tr>';
+});
+for (const id of ['#hReason', '#hFrom', '#hTo', '#hProduct']) $(id).onchange = loadHist;
+
+await loadProducts(); loadHist();
+</script>
+</body>
+</html>

@@ -1,0 +1,21 @@
+{
+  "name": "quan-ly-cua-hang",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Phần mềm quản lý bán hàng cho 1 cửa hàng: bán tại quầy, kho, đơn online, in tem, dashboard.",
+  "type": "module",
+  "main": "server.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@zxing/library": "^0.23.0",
+    "bwip-js": "^4.11.4",
+    "express": "^5.1.0",
+    "selfsigned": "^5.5.0"
+  }
+}

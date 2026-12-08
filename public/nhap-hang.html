@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nhập hàng · TỔNG KHO</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/style.css">
+<style>
+  #inScan { font-size: 1.1rem; padding: 12px; }
+  .qty-in { width: 90px; text-align: right; }
+  .cost-in { width: 120px; text-align: right; }
+  .cost-in.mk { border-color: var(--flame); background: #fff8f1; }
+  .sum { display: flex; justify-content: space-between; padding: 4px 0; }
+  .sum.big-row { font-size: 1.2rem; font-weight: 700; border-top: 1px solid var(--line); margin-top: 6px; padding-top: 10px; }
+  .pay-choice { display: flex; gap: 10px; flex-wrap: wrap; }
+  .pay-choice label { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; color: var(--text); font-size: .95rem; cursor: pointer; margin: 0; }
+  .pay-choice label:has(input:checked) { border-color: var(--brand); background: var(--brand-weak); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <div class="page-head"><h1>Nhập hàng</h1><a class="btn" href="/kho.html">Kiểm kho, báo hủy, lịch sử kho →</a></div>
+  <div class="grid2" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)">
+    <form class="card" id="inForm">
+      <h2>Đơn nhập hàng</h2>
+      <div class="row">
+        <div style="flex:2"><label for="supplierId">Nhà cung cấp</label><select id="supplierId"><option value="">— Không chọn (nhập lẻ) —</option></select></div>
+        <div style="flex:0 0 auto"><a class="btn" href="/nha-cung-cap.html?new=1">+ NCC mới</a></div>
+      </div>
+      <p style="margin-top:12px"><label for="inScan">Thêm sản phẩm: quét mã vạch (máy quét hoặc 📷 camera), hoặc gõ tên / SKU rồi bấm chọn</label>
+      <input id="inScan" autocomplete="off" placeholder="VD: ba chỉ, SP001, 893…"></p>
+      <div style="overflow-x:auto"><table style="margin:12px 0"><thead><tr><th>Sản phẩm</th><th class="num">Tồn</th><th class="num">SL nhập</th><th class="num">Giá nhập (₫)</th><th class="num">Thành tiền</th><th></th></tr></thead><tbody id="inLines"></tbody></table></div>
+      <div class="row">
+        <div><label for="shipFee">Phí ship (₫)</label><input id="shipFee" type="number" min="0" step="1" value="0"></div>
+        <div style="flex:2"><label for="inNote">Ghi chú</label><input id="inNote" maxlength="500"></div>
+      </div>
+      <div style="margin:14px 0">
+        <div class="sum"><span>Tiền hàng</span><span id="goods">0 ₫</span></div>
+        <div class="sum"><span>Phí ship</span><span id="ship">0 ₫</span></div>
+        <div class="sum big-row"><span>Tổng đơn nhập</span><span id="total">0 ₫</span></div>
+      </div>
+      <p class="muted" style="margin-bottom:6px">Thanh toán cho nhà cung cấp</p>
+      <div class="pay-choice">
+        <label><input type="radio" name="pay" value="paid" checked> Đã thanh toán</label>
+        <label><input type="radio" name="pay" value="unpaid"> Chưa thanh toán (ghi nợ NCC)</label>
+      </div>
+      <p class="row" style="margin-top:14px"><button class="primary" id="save">Lưu đơn nhập &amp; cộng kho</button><button type="button" id="clear">Xóa đơn</button></p>
+      <p class="muted">Quét cùng một sản phẩm sẽ cộng thêm 1. Giá nhập để trống = giá vốn hiện tại. Mỗi ngày nhập tạo một SKU lô riêng (VD: BO01-261207) để in tem kèm ngày nhập.</p>
+      <div id="inResult"></div>
+    </form>
+    <section class="card">
+      <h2>Đơn nhập gần đây</h2>
+      <div style="overflow-x:auto"><table><thead><tr><th>Mã</th><th>Nhà cung cấp</th><th class="num">Tổng</th><th>Thanh toán</th></tr></thead><tbody id="recent"></tbody></table></div>
+    </section>
+  </div>
+</main>
+
+<dialog id="dlg"><div id="detail"></div><p style="text-align:right;margin-bottom:0"><button type="button" id="close">Đóng</button></p></dialog>
+
+<script type="module">
+import { $, api, vnd, esc, time, toast, safe, initPage, refreshAlerts, productSearch, addScanButton, payBadge } from '/app.js';
+await initPage();
+const params = new URLSearchParams(location.search);
+
+// ---- nhà cung cấp ----
+const suppliers = await api('/api/suppliers');
+$('#supplierId').innerHTML += suppliers.filter(s => s.active).map(s => `<option value="${s.id}">${esc(s.name)}${s.phone ? ' · ' + esc(s.phone) : ''}</option>`).join('');
+if (params.get('supplier')) $('#supplierId').value = params.get('supplier');
+
+// ---- đơn nhập đang lập ----
+const lines = new Map(); // product_id -> { p, qty, cost }
+const num = v => Math.max(0, Math.floor(Number(v) || 0));
+function totals() {
+  const goods = [...lines.values()].reduce((s, l) => s + l.qty * (Number(l.cost) || 0), 0), ship = num($('#shipFee').value);
+  $('#goods').textContent = vnd(goods); $('#ship').textContent = vnd(ship); $('#total').textContent = vnd(goods + ship);
+}
+function render() {
+  $('#inLines').innerHTML = [...lines.values()].map(l => `<tr><td>${esc(l.p.name)}<div class="muted">${esc(l.p.sku)}${l.p.market_price ? ' · <span class="badge warn">Thời giá</span>' : ''}</div></td>
+    <td class="num">${l.p.stock} ${esc(l.p.unit)}</td>
+    <td class="num"><input class="qty-in" type="number" min="1" max="1000000" value="${l.qty}" data-qty="${l.p.id}" aria-label="Số lượng nhập ${esc(l.p.name)}"></td>
+    <td class="num"><input class="cost-in ${l.p.market_price ? 'mk' : ''}" type="number" min="0" step="1" value="${l.cost}" data-cost="${l.p.id}" aria-label="Giá nhập ${esc(l.p.name)}"
+      ${l.p.market_price ? `placeholder="Nhập giá" title="Giá gần nhất: ${vnd(l.p.cost)}"` : ''}></td>
+    <td class="num" data-line="${l.p.id}">${vnd(l.qty * (Number(l.cost) || 0))}</td>
+    <td><button type="button" class="sm danger" data-del="${l.p.id}" aria-label="Bỏ dòng">✕</button></td></tr>`).join('')
+    || '<tr><td colspan="6" class="empty">Quét hoặc tìm sản phẩm để thêm vào đơn nhập</td></tr>';
+  totals();
+}
+productSearch($('#inScan'), p => {
+  const l = lines.get(p.id) || { p, qty: 0, cost: p.market_price ? '' : p.cost }; // thời giá: bắt buộc nhập giá lúc nhập
+  l.qty++; lines.set(p.id, l); render();
+  toast(`+1 ${p.name} (đang nhập ${l.qty})`);
+});
+addScanButton($('#inScan'));
+
+$('#inLines').oninput = e => {
+  const d = e.target.dataset, l = lines.get(Number(d.qty || d.cost)); if (!l) return;
+  if (d.qty) l.qty = Math.max(1, num(e.target.value)); else l.cost = e.target.value === '' ? '' : num(e.target.value);
+  $(`[data-line="${l.p.id}"]`).textContent = vnd(l.qty * (Number(l.cost) || 0)); totals();
+};
+$('#inLines').onclick = e => { if (e.target.dataset.del) { lines.delete(Number(e.target.dataset.del)); render(); } };
+$('#shipFee').oninput = totals;
+$('#clear').onclick = () => { if (!lines.size || confirm('Xóa toàn bộ đơn đang lập?')) { lines.clear(); render(); } };
+
+$('#inForm').onsubmit = safe(async e => {
+  e.preventDefault();
+  if (!lines.size) return toast('Đơn nhập chưa có sản phẩm', true);
+  const noCost = [...lines.values()].find(l => l.p.market_price && l.cost === '');
+  if (noCost) return toast(`Nhập giá nhập thời giá cho "${noCost.p.name}"`, true);
+  const pay = document.querySelector('[name=pay]:checked').value;
+  if (pay === 'unpaid' && !$('#supplierId').value) return toast('Đơn nhập chưa thanh toán cần chọn nhà cung cấp để theo dõi công nợ', true);
+  $('#save').disabled = true;
+  try {
+    const items = [...lines.values()];
+    const r = await api('/api/stock-ins', { method: 'POST', body: { supplier_id: $('#supplierId').value || null, note: $('#inNote').value,
+      ship_fee: num($('#shipFee').value), pay_status: pay, items: items.map(l => ({ product_id: l.p.id, qty: l.qty, cost: l.cost === '' ? null : l.cost })) } });
+    lines.clear(); render(); $('#inNote').value = ''; $('#shipFee').value = 0; totals();
+    toast(`Đã lưu đơn nhập ${r.code}, tổng ${vnd(r.total)}`); loadRecent(); refreshAlerts();
+    $('#inResult').innerHTML = `<p><b>Đơn ${esc(r.code)}</b> · ${payBadge(r.total, r.paid)} · lô vừa nhập:</p>` + r.lots.map(l => { const p = items.find(x => x.p.id === l.product_id)?.p;
+      return `<p>${esc(p?.name)} · <code>${esc(l.lot_sku)}</code> · +${l.qty} <a class="btn sm" href="/in-tem.html?lot=${encodeURIComponent(l.lot_sku)}&n=${l.qty}">In ${l.qty} tem</a></p>`; }).join('');
+  } finally { $('#save').disabled = false; }
+});
+
+// ---- danh sách + chi tiết đơn nhập (thanh toán, trả hàng NCC) ----
+const loadRecent = safe(async () => {
+  const rows = await api('/api/stock-ins');
+  $('#recent').innerHTML = rows.slice(0, 50).map(s => `<tr class="click" data-id="${s.id}"><td><b>${esc(s.code || '#' + s.id)}</b><div class="muted">${time(s.created_at)}</div></td>
+    <td>${esc(s.supplier || '—')}</td><td class="num">${vnd(s.total)}</td><td>${s.total ? payBadge(s.total, s.paid) : '<span class="muted">—</span>'}</td></tr>`).join('')
+    || '<tr><td colspan="4" class="empty">Chưa có đơn nhập nào</td></tr>';
+});
+let cur = null;
+const open = safe(async id => {
+  const s = cur = await api('/api/stock-ins/' + id);
+  const debt = Math.max(s.total - s.paid, 0);
+  $('#detail').innerHTML = `<h2>Đơn nhập ${esc(s.code || '#' + s.id)} ${s.total ? payBadge(s.total, s.paid) : ''}</h2>
+    <p class="muted">${time(s.created_at)} · ${esc(s.user_name || '')}${s.supplier ? ` · NCC: <b>${esc(s.supplier)}</b>` : ''}${s.note ? `<br>${esc(s.note)}` : ''}</p>
+    <div style="overflow-x:auto"><table><thead><tr><th>Sản phẩm</th><th>Lô</th><th class="num">SL</th><th class="num">Giá nhập</th><th class="num">Thành tiền</th><th class="num">SL trả NCC</th></tr></thead><tbody>
+      ${s.items.map((i, n) => `<tr><td>${esc(i.name)}<div class="muted">${esc(i.sku)}</div></td><td><code>${esc(i.lot_sku || '')}</code></td><td class="num">${i.qty}</td>
+        <td class="num">${vnd(i.cost)}</td><td class="num">${vnd(i.cost * i.qty)}</td>
+        <td class="num"><input class="qty-in" type="number" min="0" max="${i.qty}" value="0" data-ret="${n}" aria-label="Số lượng trả ${esc(i.name)}" ${i.qty ? '' : 'disabled'}></td></tr>`).join('')}
+    </tbody><tfoot>
+      <tr><td colspan="4">Tiền hàng</td><td class="num">${vnd(s.goods_total)}</td><td></td></tr>
+      <tr><td colspan="4">Phí ship</td><td class="num">${vnd(s.ship_fee)}</td><td></td></tr>
+      <tr><th colspan="4">Tổng · đã trả ${vnd(s.paid)}</th><th class="num">${vnd(s.total)}</th><th></th></tr></tfoot></table></div>
+    ${s.returns.length ? `<p class="muted">Đã trả NCC: ${s.returns.map(r => `${time(r.created_at)} · ${JSON.parse(r.items).map(i => `${esc(i.name)} ×${i.qty}`).join(', ')} · ${vnd(r.value)}${r.refund ? ` (NCC hoàn ${vnd(r.refund)})` : ''}`).join('<br>')}</p>` : ''}
+    <div class="row" style="margin-top:12px">
+      ${debt ? `<div><label for="payAmt">Trả tiền NCC (còn nợ ${vnd(debt)})</label><input id="payAmt" type="number" min="1" max="${debt}" value="${debt}"></div>
+        <div style="flex:0 0 auto"><button class="primary" id="payBtn">Thanh toán</button></div>` : ''}
+      <div><label for="retNote">Lý do trả hàng</label><input id="retNote" maxlength="300" placeholder="VD: hàng lỗi, sai quy cách"></div>
+      <div style="flex:0 0 auto"><button class="danger" id="retBtn">Trả hàng NCC</button></div>
+    </div>`;
+  if (!$('#dlg').open) $('#dlg').showModal();
+});
+$('#detail').addEventListener('click', safe(async e => {
+  if (e.target.id === 'payBtn') {
+    await api(`/api/stock-ins/${cur.id}/pay`, { method: 'POST', body: { amount: num($('#payAmt').value) } });
+    toast('Đã ghi nhận thanh toán');
+  } else if (e.target.id === 'retBtn') {
+    const items = [...document.querySelectorAll('[data-ret]')].map(el => ({ product_id: cur.items[el.dataset.ret].product_id, qty: num(el.value) })).filter(i => i.qty);
+    if (!items.length) return toast('Nhập số lượng trả ở cột "SL trả NCC"', true);
+    if (!confirm('Trả hàng cho NCC? Kho sẽ bị trừ và tiền đơn nhập giảm tương ứng.')) return;
+    await api(`/api/stock-ins/${cur.id}/return`, { method: 'POST', body: { items, note: $('#retNote').value } });
+    toast('Đã ghi nhận trả hàng NCC'); refreshAlerts();
+  } else return;
+  open(cur.id); loadRecent();
+}));
+$('#recent').onclick = e => { const id = e.target.closest('tr[data-id]')?.dataset.id; if (id) open(id); };
+$('#close').onclick = () => $('#dlg').close();
+
+render(); loadRecent();
+if (params.get('id')) open(params.get('id'));
+</script>
+</body>
+</html>

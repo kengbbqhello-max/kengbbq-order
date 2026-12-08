@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Khách hàng · TỔNG KHO</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .debt { color: var(--danger); font-weight: 700; }
+  tr.on td { background: var(--brand-weak); }
+  .acts { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+</style>
+</head>
+<body>
+<main>
+  <div class="page-head"><h1>Khách hàng</h1><button class="primary" id="addBtn">+ Thêm khách hàng</button></div>
+  <div class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)">
+    <section class="card">
+      <div class="row">
+        <div style="flex:2"><label for="q">Tìm tên, SĐT, mã khách</label><input id="q" autocomplete="off"></div>
+        <div style="flex:0 0 auto"><label><input type="checkbox" id="onlyDebt"> Chỉ khách đang nợ</label></div>
+      </div>
+      <p class="muted" id="sumDebt"></p>
+      <div style="overflow-x:auto"><table><thead><tr><th>Khách hàng</th><th class="num">Số đơn</th><th class="num">Công nợ</th></tr></thead><tbody id="list"></tbody></table></div>
+    </section>
+    <section class="card" id="detail"><p class="empty">Chọn một khách hàng để xem thông tin, lịch sử mua hàng và công nợ</p></section>
+  </div>
+</main>
+
+<dialog id="dlg">
+  <form id="f">
+    <h2 id="ftitle">Thêm khách hàng</h2>
+    <p><label for="fn">Tên khách / cửa hàng *</label><input id="fn" required maxlength="100"></p>
+    <p><label for="fp">Số điện thoại</label><input id="fp" type="tel" maxlength="20"></p>
+    <p><label for="fa">Địa chỉ giao hàng</label><input id="fa" maxlength="300"></p>
+    <p class="muted" id="fhint">Khách tạo ở đây dùng cho bán hàng và công nợ. Muốn khách tự đặt hàng online, admin đặt mật khẩu cho khách ở trang Tài khoản (tên đăng nhập = mã khách).</p>
+    <p style="text-align:right"><button type="button" id="cancel">Hủy</button> <button class="primary">Lưu</button></p>
+  </form>
+</dialog>
+
+<script type="module">
+import { $, api, vnd, esc, time, toast, safe, initPage, badge, payBadge } from '/app.js';
+await initPage();
+const params = new URLSearchParams(location.search);
+let list = [], cur = null, editing = null;
+
+const load = safe(async () => {
+  list = await api('/api/customers?q=' + encodeURIComponent($('#q').value));
+  const rows = $('#onlyDebt').checked ? list.filter(c => c.debt > 0) : list;
+  const sum = list.reduce((s, c) => s + c.debt, 0);
+  $('#sumDebt').innerHTML = `${list.length} khách · tổng công nợ phải thu: <b class="${sum ? 'debt' : ''}">${vnd(sum)}</b>`;
+  $('#list').innerHTML = rows.map(c => `<tr class="click ${cur?.id === c.id ? 'on' : ''}" data-id="${c.id}"><td><b>${esc(c.full_name)}</b>
+      <div class="muted">${esc(c.phone || '')} · ${esc(c.username)}</div></td><td class="num">${c.orders}</td>
+      <td class="num ${c.debt ? 'debt' : 'muted'}">${vnd(c.debt)}</td></tr>`).join('')
+    || '<tr><td colspan="3" class="empty">Không có khách hàng</td></tr>';
+});
+
+const open = safe(async id => {
+  const c = cur = await api('/api/customers/' + id);
+  $('#detail').innerHTML = `<div class="page-head" style="margin-bottom:6px"><h2 style="margin:0">${esc(c.full_name)}</h2><span class="muted">Mã: ${esc(c.username)}</span></div>
+    <p>${c.phone ? `📞 <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : '<span class="muted">Chưa có SĐT</span>'}<br>${esc(c.address || '')}</p>
+    <div class="tile" style="padding:12px 14px;border:1px solid var(--line);border-radius:12px"><span class="muted">Công nợ phải thu</span>
+      <div class="big ${c.debt ? 'debt' : ''}">${vnd(c.debt)}</div></div>
+    <div class="acts">
+      <a class="btn primary" href="/ban-hang.html?customer=${c.id}">🧾 Tạo đơn bán</a>
+      <button id="editBtn">✏️ Sửa thông tin</button>
+    </div>
+    ${c.debt ? `<form id="payForm" class="row card" style="background:var(--brown-50)">
+      <div><label for="payAmt">Thu nợ (₫)</label><input id="payAmt" type="number" min="1" max="${c.debt}" value="${c.debt}" required></div>
+      <div style="flex:2"><label for="payNote">Ghi chú</label><input id="payNote" maxlength="300" placeholder="VD: tiền mặt, chuyển khoản"></div>
+      <div style="flex:0 0 auto"><button class="primary">Thu tiền</button></div>
+      <p class="muted" style="flex-basis:100%;margin:0">Tiền thu được trừ vào các đơn nợ cũ nhất trước.</p></form>` : ''}
+
+    <h2>Lịch sử mua hàng</h2>
+    <div style="overflow-x:auto"><table><thead><tr><th>Mã đơn</th><th>Ngày</th><th class="num">Tổng</th><th>Thanh toán</th><th>Trạng thái</th></tr></thead><tbody>
+      ${c.orders.map(o => `<tr class="click" data-order="${o.id}"><td><b>${esc(o.code)}</b><div class="muted">${o.channel === 'quay' ? 'Tại quầy' : 'Đặt online'}</div></td>
+        <td>${time(o.created_at)}</td><td class="num">${vnd(o.total)}</td>
+        <td>${['cho_xac_nhan', 'da_huy'].includes(o.status) ? '<span class="muted">—</span>' : payBadge(o.total, Math.min(o.paid, o.total))}</td><td>${badge(o.status)}</td></tr>`).join('')
+        || '<tr><td colspan="5" class="empty">Chưa mua đơn nào</td></tr>'}
+    </tbody></table></div>
+    <p class="muted">Bấm vào đơn để xem chi tiết, thu tiền hoặc làm <b>trả hàng / hoàn tiền</b>.</p>
+
+    <h2 style="margin-top:18px">Trả hàng / hoàn tiền</h2>
+    <div style="overflow-x:auto"><table><thead><tr><th>Ngày</th><th>Đơn</th><th>Hàng trả</th><th class="num">Giá trị</th><th class="num">Hoàn tiền</th></tr></thead><tbody>
+      ${c.returns.map(r => `<tr><td>${time(r.created_at)}</td><td>${esc(r.order_code || '')}</td><td>${JSON.parse(r.items).map(i => `${esc(i.name)} ×${i.qty}`).join(', ')}
+        ${r.note ? `<div class="muted">${esc(r.note)}</div>` : ''}</td><td class="num">${vnd(r.value)}</td><td class="num">${vnd(r.refund)}</td></tr>`).join('')
+        || '<tr><td colspan="5" class="empty">Chưa có lần trả hàng nào</td></tr>'}
+    </tbody></table></div>
+
+    <h2 style="margin-top:18px">Lịch sử thu nợ</h2>
+    <div style="overflow-x:auto"><table><thead><tr><th>Ngày</th><th>Đơn</th><th class="num">Số tiền</th><th>Ghi chú</th></tr></thead><tbody>
+      ${c.payments.map(p => `<tr><td>${time(p.created_at)}</td><td>${esc(p.order_code || '')}</td><td class="num plus">${vnd(p.amount)}</td>
+        <td>${esc(p.note)}<div class="muted">${esc(p.user_name || '')}</div></td></tr>`).join('')
+        || '<tr><td colspan="4" class="empty">Chưa có lần thu nợ nào</td></tr>'}
+    </tbody></table></div>`;
+  load();
+  if (innerWidth < 1000) $('#detail').scrollIntoView({ behavior: 'smooth' });
+});
+
+function openForm(c) {
+  editing = c;
+  $('#ftitle').textContent = c ? 'Sửa thông tin khách hàng' : 'Thêm khách hàng';
+  $('#fn').value = c?.full_name ?? ''; $('#fp').value = c?.phone ?? ''; $('#fa').value = c?.address ?? '';
+  $('#dlg').showModal();
+}
+$('#f').onsubmit = safe(async e => {
+  e.preventDefault();
+  const body = { full_name: $('#fn').value, phone: $('#fp').value, address: $('#fa').value };
+  const c = await api(editing ? '/api/customers/' + editing.id : '/api/customers', { method: editing ? 'PATCH' : 'POST', body });
+  $('#dlg').close(); toast(editing ? 'Đã lưu thông tin' : `Đã thêm khách ${c.full_name} (mã ${c.username})`); open(c.id);
+});
+$('#cancel').onclick = () => $('#dlg').close();
+$('#addBtn').onclick = () => openForm(null);
+
+$('#detail').addEventListener('click', e => {
+  if (e.target.id === 'editBtn') return openForm(cur);
+  const o = e.target.closest('[data-order]')?.dataset.order;
+  if (o) location.href = '/don-hang.html?id=' + o;
+});
+$('#detail').addEventListener('submit', safe(async e => {
+  if (e.target.id !== 'payForm') return;
+  e.preventDefault();
+  await api(`/api/customers/${cur.id}/payments`, { method: 'POST', body: { amount: Number($('#payAmt').value), note: $('#payNote').value } });
+  toast('Đã ghi nhận thu nợ'); open(cur.id);
+}));
+$('#list').onclick = e => { const id = e.target.closest('tr[data-id]')?.dataset.id; if (id) open(id); };
+let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
+$('#onlyDebt').onchange = load;
+
+load();
+if (params.get('id')) open(params.get('id'));
+if (params.get('new')) openForm(null);
+</script>
+</body>
+</html>

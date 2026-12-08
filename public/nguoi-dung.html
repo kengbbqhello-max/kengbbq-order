@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tài khoản · TỔNG KHO</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <div class="page-head"><h1>Tài khoản</h1>
+    <div class="tabs" role="tablist"><button class="on" data-tab="staff" role="tab">Nhân sự</button><button data-tab="khach" role="tab">Khách hàng đặt hàng</button></div></div>
+
+  <section id="staff">
+    <form class="card row" id="fStaff">
+      <div><label for="un">Tên đăng nhập</label><input id="un" required maxlength="50" pattern="[a-zA-Z0-9_.]+" title="Chữ không dấu, số, dấu chấm, gạch dưới"></div>
+      <div><label for="fn">Họ tên</label><input id="fn" required maxlength="100"></div>
+      <div><label for="pw">Mật khẩu (≥ 6 ký tự)</label><input id="pw" type="password" required minlength="6" autocomplete="new-password"></div>
+      <div><label for="role">Vai trò</label><select id="role"><option value="nhan_vien">Nhân viên</option><option value="kho">Quản lý kho</option><option value="admin">Admin</option></select></div>
+      <div style="flex:0 0 auto"><button class="primary">+ Thêm nhân sự</button></div>
+    </form>
+    <div class="card" style="overflow-x:auto">
+      <table><thead><tr><th>Tên đăng nhập</th><th>Họ tên</th><th>Vai trò</th><th>Trạng thái</th><th></th></tr></thead><tbody id="staffList"></tbody></table>
+      <p class="muted">Nhân viên: bán tại quầy, xử lý đơn. Quản lý kho: sản phẩm, giá, nhập kho, báo hủy, kiểm kho, in tem. Admin: toàn quyền, xem Dashboard.</p>
+    </div>
+  </section>
+
+  <section id="khach" hidden>
+    <form class="card" id="fKhach">
+      <h2>Tạo tài khoản khách đặt hàng</h2>
+      <div class="row">
+        <div><label for="kun">Tên đăng nhập</label><input id="kun" required maxlength="50" pattern="[a-zA-Z0-9_.]+" title="Chữ không dấu, số, dấu chấm, gạch dưới"></div>
+        <div><label for="kpw">Mật khẩu (≥ 6 ký tự)</label><input id="kpw" type="password" required minlength="6" autocomplete="new-password"></div>
+        <div><label for="kfn">Tên khách / cửa hàng nhận</label><input id="kfn" required maxlength="100" placeholder="VD: Kẻng BBQ Thủ Đức"></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <div><label for="kph">Số điện thoại nhận hàng</label><input id="kph" type="tel" maxlength="20"></div>
+        <div style="flex:2"><label for="kad">Địa chỉ giao hàng</label><input id="kad" maxlength="300"></div>
+        <div style="flex:0 0 auto"><button class="primary">+ Tạo tài khoản khách</button></div>
+      </div>
+      <p class="muted">Thông tin giao hàng chỉ cần nhập một lần (ở đây, hoặc khách tự nhập ở lần đặt đầu tiên). Khách đăng nhập ở <b>web đặt hàng riêng</b> (<a href="/qr-cua-hang.html">xem địa chỉ / mã QR</a>), không vào được trang quản trị này. Đăng nhập một lần có ghi nhớ là dùng được cả năm.</p>
+    </form>
+    <div class="card" style="overflow-x:auto">
+      <table><thead><tr><th>Tên đăng nhập</th><th>Khách / cửa hàng</th><th>SĐT · Địa chỉ</th><th>Trạng thái</th><th></th></tr></thead><tbody id="khachList"></tbody></table>
+    </div>
+  </section>
+</main>
+<script type="module">
+import { $, api, esc, toast, safe, initPage, ROLE } from '/app.js';
+const me = await initPage();
+const STAFF_ROLES = { admin: 'Admin', kho: 'Quản lý kho', nhan_vien: 'Nhân viên' };
+let users = [];
+const status = u => u.active ? '<span class="badge ok">Đang hoạt động</span>' : '<span class="badge bad">Đã khóa</span>';
+const actions = u => `${u.id === me.id ? '<span class="muted">(bạn)</span>' : `<button class="sm" data-active="${u.id}" data-v="${u.active ? 0 : 1}">${u.active ? 'Khóa' : 'Mở khóa'}</button>`}
+  <button class="sm" data-pw="${u.id}">Đặt lại mật khẩu</button>`;
+
+const load = safe(async () => {
+  users = await api('/api/users');
+  $('#staffList').innerHTML = users.filter(u => u.role !== 'khach').map(u => `<tr><td>${esc(u.username)}</td><td>${esc(u.full_name)}</td>
+    <td><select data-role="${u.id}" ${u.id === me.id ? 'disabled' : ''} aria-label="Vai trò">${Object.entries(STAFF_ROLES).map(([k, v]) => `<option value="${k}" ${k === u.role ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
+    <td>${status(u)}</td><td>${actions(u)}</td></tr>`).join('');
+  $('#khachList').innerHTML = users.filter(u => u.role === 'khach').map(u => `<tr><td>${esc(u.username)}</td><td>${esc(u.full_name)}</td>
+    <td>${u.phone ? esc(u.phone) : '<span class="muted">chưa có SĐT</span>'}<div class="muted">${esc(u.address) || 'chưa có địa chỉ'}</div></td>
+    <td>${status(u)}</td><td>${actions(u)} <button class="sm" data-edit="${u.id}">Sửa thông tin</button></td></tr>`).join('')
+    || '<tr><td colspan="5" class="empty">Chưa có tài khoản khách</td></tr>';
+});
+const patch = async (id, body, msg) => { await api('/api/users/' + id, { method: 'PATCH', body }); toast(msg); load(); };
+document.addEventListener('change', safe(async e => { if (e.target.dataset.role) await patch(e.target.dataset.role, { role: e.target.value }, 'Đã đổi vai trò'); }));
+document.querySelector('main').addEventListener('click', safe(async e => {
+  const d = e.target.dataset;
+  if (d.tab) {
+    document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b === e.target));
+    $('#staff').hidden = d.tab !== 'staff'; $('#khach').hidden = d.tab !== 'khach';
+  }
+  if (d.active) await patch(d.active, { active: d.v === '1' }, d.v === '1' ? 'Đã mở khóa' : 'Đã khóa tài khoản');
+  if (d.pw) { const pw = prompt('Mật khẩu mới (tối thiểu 6 ký tự):'); if (pw) await patch(d.pw, { password: pw }, 'Đã đặt lại mật khẩu'); }
+  if (d.edit) {
+    const u = users.find(x => x.id == d.edit);
+    const full_name = prompt('Tên khách / cửa hàng:', u.full_name); if (full_name === null) return;
+    const phone = prompt('Số điện thoại nhận hàng:', u.phone); if (phone === null) return;
+    const address = prompt('Địa chỉ giao hàng:', u.address); if (address === null) return;
+    await patch(u.id, { full_name, phone, address }, 'Đã cập nhật thông tin khách');
+  }
+}));
+$('#fStaff').onsubmit = safe(async e => {
+  e.preventDefault();
+  await api('/api/users', { method: 'POST', body: { username: $('#un').value, full_name: $('#fn').value, password: $('#pw').value, role: $('#role').value } });
+  $('#fStaff').reset(); toast('Đã thêm nhân sự'); load();
+});
+$('#fKhach').onsubmit = safe(async e => {
+  e.preventDefault();
+  await api('/api/users', { method: 'POST', body: { username: $('#kun').value, password: $('#kpw').value, full_name: $('#kfn').value,
+    phone: $('#kph').value, address: $('#kad').value, role: 'khach' } });
+  $('#fKhach').reset(); toast('Đã tạo tài khoản khách'); load();
+});
+load();
+</script>
+</body>
+</html>

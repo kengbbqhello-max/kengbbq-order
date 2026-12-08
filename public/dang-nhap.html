@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Đăng nhập · TỔNG KHO</title>
+<link rel="icon" href="/logo.png">
+<meta name="theme-color" content="#47382b">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="auth">
+<section class="auth-hero">
+  <img src="/logo.png" alt="Logo Kẻng BBQ — Hệ thống lẩu nướng">
+  <div class="name">TỔNG KHO</div>
+  <div class="sub">Kẻng BBQ · quản lý kho, nhập hàng, bán hàng và đơn của các chi nhánh</div>
+  <ul><li>📦 Kho theo lô, nhập trước xuất trước</li><li>🧾 Bán tại quầy, quét mã bằng điện thoại</li><li>📊 Doanh thu, công nợ, cảnh báo hết hàng</li></ul>
+</section>
+<section class="auth-pane">
+  <form class="card" id="f" style="padding:30px">
+    <h1>Đăng nhập nhân viên</h1>
+    <p class="muted" style="margin-top:0">Dành cho admin, quản lý kho và nhân viên</p>
+    <p><label for="u">Tên đăng nhập</label><input id="u" autocomplete="username" required autofocus></p>
+    <p><label for="p">Mật khẩu</label><input id="p" type="password" autocomplete="current-password" required></p>
+    <button class="primary" style="width:100%;padding:14px;margin-top:6px">Đăng nhập</button>
+  </form>
+</section>
+<script type="module">
+import { $, api, toast } from '/app.js';
+$('#f').onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const r = await api('/api/auth/login', { method: 'POST', body: { username: $('#u').value, password: $('#p').value } });
+    location.href = r.home;
+  } catch (err) { toast(err.message, true); }
+};
+</script>
+</body>
+</html>

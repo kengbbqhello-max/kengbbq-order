@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Đơn của tôi · CHI NHÁNH ORDER</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/shop.css">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/logo.png"><meta name="theme-color" content="#47382b">
+<style>
+  tr.changed td { background: #fff6ee; }
+  .od-layout { max-width: 1100px; margin: 0 auto; padding: 24px; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .od-layout > main { padding: 0; margin: 0; max-width: none; min-width: 0; }
+  .steps { display: flex; gap: 6px; margin: 14px 0 6px; }
+  .steps div { flex: 1; text-align: center; font-size: .72rem; color: var(--muted); }
+  .steps div::before { content: ""; display: block; height: 6px; border-radius: 99px; background: var(--brown-200); margin-bottom: 6px; }
+  .steps div.done::before { background: var(--grad-btn); }
+  .steps div.done { color: var(--brown-800); font-weight: 700; }
+  .oc { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px; border-radius: 16px; background: #fff; box-shadow: var(--shadow); margin-bottom: 10px; cursor: pointer; border: 2px solid transparent; }
+  .oc:hover, .oc.on { border-color: var(--brown-300); }
+  .oc b { display: block; }
+  @media (max-width: 900px) {
+    .od-layout { display: flex; flex-direction: column; align-items: stretch; padding: 16px 14px calc(var(--tabbar) + 40px); }
+    .s-top .s-hello { padding-bottom: 18px; }
+    #box.idle { display: none; } /* điện thoại: chưa chọn đơn thì chỉ hiện danh sách */
+  }
+</style>
+</head>
+<body class="shop">
+<header class="s-top">
+  <div class="s-bar" id="sbar"></div>
+  <div class="s-hello"><span>Theo dõi đơn hàng</span><b>Đơn của tôi</b></div>
+</header>
+<div class="od-layout">
+  <main><div class="card idle" id="box"><p class="empty">Chọn một đơn để xem chi tiết</p></div></main>
+  <aside><div class="sec-h"><h2>Lịch sử đặt hàng</h2><a href="/" class="btn sm primary">+ Đặt hàng</a></div><div id="olist"></div></aside>
+</div>
+<script type="module">
+import { $, api, vnd, esc, time, badge } from '/app.js';
+import { renderNav } from '/shell.js';
+renderNav('orders');
+const FLOW = ['cho_xac_nhan', 'da_xac_nhan', 'dang_giao', 'da_giao'], FLOW_LABEL = ['Chờ xác nhận', 'Đã xác nhận', 'Đang giao', 'Đã giao'];
+const STEPS = { cho_xac_nhan: 'Kho đang kiểm hàng và sẽ xác nhận đơn sớm.', da_xac_nhan: 'Đơn đã được xác nhận, đang chuẩn bị hàng.',
+  dang_giao: 'Đơn đang được giao tới bạn.', da_giao: 'Đã giao hàng. Cảm ơn bạn!', da_huy: 'Đơn đã bị hủy. Liên hệ tổng kho nếu cần hỗ trợ.' };
+async function showOrder(id) {
+  const o = await api('/api/shop/orders/' + id);
+  const changed = o.items.some(i => i.qty !== i.ordered_qty);
+  $("#box").hidden = false; $("#box").classList.remove("idle");
+  const at = FLOW.indexOf(o.status);
+  $('#box').innerHTML = `<h1 style="font-size:1.3rem">Đơn ${esc(o.code)} ${badge(o.status)}</h1>
+    ${o.status === 'da_huy' ? '' : `<div class="steps" aria-label="Tiến trình đơn">${FLOW_LABEL.map((l, i) => `<div class="${i <= at ? 'done' : ''}">${l}</div>`).join('')}</div>`}
+    <p>${STEPS[o.status] || ''}</p>
+    ${o.status === 'cho_xac_nhan' && o.items.some(i => i.market_price) ? '<p class="tg" style="font-size:.85rem">Đơn có sản phẩm thời giá: giá đang là giá tham khảo, kho sẽ chốt giá khi xác nhận.</p>' : ''}
+    <p class="muted">Đặt lúc ${time(o.created_at)}</p>
+    <p><b>${esc(o.customer_name)}</b> · ${esc(o.phone)}<br>${esc(o.address)}${o.note ? `<br><i>${esc(o.note)}</i>` : ''}</p>
+    <table><thead><tr><th>Sản phẩm</th>${changed ? '<th class="num">Đặt</th>' : ''}<th class="num">${changed ? 'Giao' : 'SL'}</th><th class="num">Tiền</th></tr></thead>
+    ${o.items.map(i => `<tr class="${i.qty !== i.ordered_qty ? 'changed' : ''}"><td>${esc(i.name)}</td>${changed ? `<td class="num">${i.ordered_qty}</td>` : ''}<td class="num">${i.qty}</td><td class="num">${vnd(i.price * i.qty)}</td></tr>`).join('')}
+    <tr><th colspan="${changed ? 3 : 2}">Tổng thanh toán khi nhận hàng</th><th class="num">${vnd(o.total)}</th></tr></table>
+    ${changed ? '<p class="muted">Kho đã điều chỉnh số lượng giao theo thực tế, tổng tiền đã được tính lại.</p>' : ''}`;
+}
+async function loadList() {
+  const list = await api('/api/shop/orders');
+  const cur = new URLSearchParams(location.search).get('id');
+  $('#olist').innerHTML = list.map(o => `<div class="oc ${String(o.id) === cur ? 'on' : ''}" data-id="${o.id}" role="button" tabindex="0"><div><b>${esc(o.code)}</b><span class="muted">${time(o.created_at)}</span></div>
+    <div style="text-align:right"><b>${vnd(o.total)}</b>${badge(o.status)}</div></div>`).join('')
+    || '<div class="card empty">Chưa có đơn nào. <a href="/">Đặt hàng ngay →</a></div>';
+}
+$('#olist').onclick = e => { const id = e.target.closest('[data-id]')?.dataset.id; if (id) { history.replaceState(null, '', '?id=' + id); showOrder(id); loadList(); scrollTo(0, 0); } };
+$('#olist').onkeydown = e => { if (e.key === 'Enter') e.target.click(); };
+const id = new URLSearchParams(location.search).get('id');
+const refresh = () => { loadList(); if (new URLSearchParams(location.search).get('id')) showOrder(new URLSearchParams(location.search).get('id')).catch(e => { $('#box').hidden = false; $('#box').textContent = e.message; }); };
+refresh(); setInterval(refresh, 30000);
+</script>
+</body>
+</html>

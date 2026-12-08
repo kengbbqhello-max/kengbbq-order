@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đơn hàng · TỔNG KHO</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .qty-in, .ret-in { width: 90px; text-align: right; }
+  .price-in { width: 120px; text-align: right; border-color: var(--flame); background: #fff8f1; }
+  .pay-choice { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .pay-choice label { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; color: var(--text); font-size: .95rem; cursor: pointer; margin: 0; }
+  .pay-choice label:has(input:checked) { border-color: var(--brand); background: var(--brand-weak); font-weight: 600; }
+  .box2 { background: var(--brown-50); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-top: 14px; }
+  tr.changed td { background: #fff7ef; }
+  #bill { display: none; }
+  @media print {
+    body > *:not(#bill) { display: none !important; }
+    @page { margin: 10mm; }
+    /* In đen trắng: không màu nền, không ảnh màu → in nhanh, tiết kiệm mực */
+    #bill { display: block; font-size: 12px; }
+    #bill, #bill * { color: #000 !important; background: none !important; box-shadow: none !important; print-color-adjust: economy; -webkit-print-color-adjust: economy; }
+    #bill.k80 { width: 72mm; font-family: monospace; font-size: 11px; }
+    #bill table { border-collapse: collapse; width: 100%; }
+    #bill th, #bill td { padding: 4px 3px; border: 1px solid #000; text-transform: none; letter-spacing: 0; font-size: inherit; vertical-align: middle; }
+    #bill th { font-weight: 700; }
+    #bill.k80 th, #bill.k80 td { border: none; border-bottom: 1px dashed #000; padding: 3px 1px; }
+    #bill .c { text-align: center; } #bill .r { text-align: right; }
+    #bill .box { display: inline-block; width: 13px; height: 13px; border: 1.5px solid #000; }
+    #bill .sign td { border: none; text-align: center; padding-top: 24px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="page-head"><h1>Đơn hàng</h1></div>
+  <div class="card row">
+    <div><label for="channel">Kênh</label>
+      <select id="channel"><option value="online">Đơn khách đặt</option><option value="quay">Tại quầy</option><option value="">Tất cả</option></select></div>
+    <div><label for="status">Trạng thái</label>
+      <select id="status"><option value="">Tất cả</option><option value="cho_xac_nhan">Chờ xác nhận</option><option value="da_xac_nhan">Đã xác nhận</option>
+        <option value="dang_giao">Đang giao</option><option value="da_giao">Đã giao</option><option value="hoan_thanh">Hoàn thành</option><option value="da_huy">Đã hủy</option></select></div>
+    <div><label for="q">Tìm mã đơn / tên / SĐT</label><input id="q"></div>
+    <div style="flex:0 0 auto"><label><input type="checkbox" id="unpaid"> Chỉ đơn chưa thanh toán</label></div>
+  </div>
+  <div class="card" style="overflow-x:auto">
+    <table><thead><tr><th>Mã</th><th>Thời gian</th><th>Khách</th><th>Kênh</th><th class="num">SL</th><th class="num">Tổng</th><th>Thanh toán</th><th>Trạng thái</th></tr></thead>
+      <tbody id="list"></tbody></table>
+    <p class="muted">Danh sách tự cập nhật mỗi 20 giây.</p>
+  </div>
+</main>
+<dialog id="dlg"><div id="detail"></div><p style="text-align:right;margin-bottom:0"><button id="close">Đóng</button></p></dialog>
+<div id="bill"></div>
+<script type="module">
+import { $, api, vnd, esc, time, badge, toast, safe, initPage, BRAND, payBadge } from '/app.js';
+const me = await initPage();
+const ACTIONS = {
+  da_xac_nhan: [['dang_giao', 'Bắt đầu giao', 'primary'], ['da_giao', 'Đã giao', ''], ['da_huy', 'Hủy đơn (hoàn kho)', 'danger']],
+  dang_giao: [['da_giao', 'Đã giao', 'primary'], ['da_huy', 'Hủy đơn (hoàn kho)', 'danger']],
+  hoan_thanh: me.role === 'admin' ? [['da_huy', 'Hủy đơn (hoàn kho)', 'danger']] : [],
+};
+let current = null;
+const num = v => Math.max(0, Math.floor(Number(v) || 0));
+const noDebt = s => ['cho_xac_nhan', 'da_huy'].includes(s); // đơn chưa chốt / đã hủy: không tính công nợ
+
+const load = safe(async () => {
+  const p = new URLSearchParams({ channel: $('#channel').value, status: $('#status').value, q: $('#q').value, unpaid: $('#unpaid').checked ? 1 : 0 });
+  const list = await api('/api/orders?' + p);
+  $('#list').innerHTML = list.map(o => `<tr class="click" data-id="${o.id}"><td><b>${esc(o.code)}</b></td><td>${time(o.created_at)}</td>
+    <td>${esc(o.customer_name) || '<span class="muted">Khách lẻ</span>'}<div class="muted">${esc(o.phone)}</div></td>
+    <td>${o.channel === 'online' ? 'Khách đặt' : 'Tại quầy'}</td><td class="num">${o.item_count}</td><td class="num">${vnd(o.total)}</td>
+    <td>${noDebt(o.status) ? '<span class="muted">—</span>' : payBadge(o.total, Math.min(o.paid, o.total))}</td><td>${badge(o.status)}</td></tr>`).join('')
+    || '<tr><td colspan="8" class="empty">Không có đơn nào</td></tr>';
+});
+
+const open = safe(async id => {
+  const o = current = await api('/api/orders/' + id);
+  const confirming = o.status === 'cho_xac_nhan';
+  const debt = noDebt(o.status) ? 0 : Math.max(o.total - o.paid, 0);
+  const canReturn = ['hoan_thanh', 'da_giao'].includes(o.status) && o.items.some(i => i.qty > 0);
+  $('#detail').innerHTML = `<h2>Đơn ${esc(o.code)} ${badge(o.status)} ${noDebt(o.status) ? '' : payBadge(o.total, Math.min(o.paid, o.total))}</h2>
+    <p class="muted">${o.channel === 'online' ? 'Khách đặt' : 'Bán tại quầy'} · tạo lúc ${time(o.created_at)}
+      ${o.updated_by_name ? `<br>Cập nhật bởi ${esc(o.updated_by_name)} lúc ${time(o.updated_at)}` : ''}</p>
+    ${o.channel === 'online' || o.customer_id ? `<p><b>${esc(o.customer_name)}</b> · <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a><br>${esc(o.address)}
+      ${o.note ? `<br><i>Ghi chú: ${esc(o.note)}</i>` : ''}</p>` : ''}
+    ${confirming && o.items.some(i => i.market_price) ? '<p class="badge warn" style="white-space:normal;margin-right:6px">Có sản phẩm thời giá: nhập đơn giá chốt ở ô viền cam (đang điền sẵn giá gần nhất).</p>' : ''}
+    ${confirming ? '<p class="badge warn" style="white-space:normal">Khách đặt không giới hạn theo tồn kho. SL giao thực tế đã điền sẵn tối đa bằng tồn hiện có (dòng tô đỏ là thiếu hàng) — kiểm lại, sửa nếu cần (0 = không giao), rồi bấm Xác nhận.</p>' : ''}
+    <div style="overflow-x:auto"><table><thead><tr><th>Sản phẩm</th><th class="num">SL đặt</th>${confirming ? '<th class="num">Tồn kho</th>' : ''}<th class="num">${confirming ? 'SL giao thực tế' : 'SL giao'}</th><th class="num">Đơn giá</th><th class="num">Thành tiền</th>${canReturn ? '<th class="num">SL trả</th>' : ''}</tr></thead><tbody>
+      ${o.items.map((i, n) => { if (confirming) i.qty = Math.min(i.ordered_qty, Math.max(0, i.stock)); return i; }).map((i, n) => `<tr class="${i.qty !== i.ordered_qty ? 'changed' : ''}"><td>${esc(i.name)}<div class="muted">${esc(i.sku)}</div></td>
+        <td class="num">${i.ordered_qty}</td>${confirming ? `<td class="num ${i.stock < i.ordered_qty ? 'minus' : ''}">${i.stock}</td>` : ''}
+        <td class="num">${confirming ? `<input class="qty-in" type="number" min="0" max="9999" value="${i.qty}" data-n="${n}" aria-label="Số lượng giao thực tế ${esc(i.name)}">` : i.qty}</td>
+        <td class="num">${confirming && i.market_price ? `<input class="price-in" inputmode="numeric" value="${i.price}" data-pn="${n}" aria-label="Đơn giá thời giá ${esc(i.name)}"><div class="muted">thời giá</div>` : vnd(i.price)}</td><td class="num" data-line="${n}">${vnd(i.price * i.qty)}</td>
+        ${canReturn ? `<td class="num"><input class="ret-in" type="number" min="0" max="${i.qty}" value="0" data-ret="${n}" aria-label="Số lượng trả ${esc(i.name)}" ${i.qty ? '' : 'disabled'}></td>` : ''}</tr>`).join('')}
+    </tbody><tfoot><tr><th colspan="${confirming ? 5 : 4}">Tổng cộng${noDebt(o.status) ? '' : ` · đã trả ${vnd(Math.min(o.paid, o.total))}`}</th><th class="num" id="dTotal">${vnd(o.items.reduce((s, i) => s + i.price * i.qty, 0))}</th>${canReturn ? '<th></th>' : ''}</tr></tfoot></table></div>
+    ${confirming ? `<div class="pay-choice"><label><input type="radio" name="pay" value="unpaid" checked> Chưa thanh toán (khách trả sau / COD)</label>
+      <label><input type="radio" name="pay" value="paid"> Đã thanh toán</label></div>` : ''}
+    ${o.returns?.length ? `<p class="muted" style="margin-top:10px">Đã trả hàng: ${o.returns.map(r => `${time(r.created_at)} · ${JSON.parse(r.items).map(i => `${esc(i.name)} ×${i.qty}`).join(', ')} · ${vnd(r.value)}${r.refund ? ` (hoàn tiền ${vnd(r.refund)})` : ''}`).join('<br>')}</p>` : ''}
+    ${debt ? `<div class="box2 row"><div><label for="payAmt">Thu tiền (còn nợ ${vnd(debt)})</label><input id="payAmt" type="number" min="1" max="${debt}" value="${debt}"></div>
+      <div style="flex:0 0 auto"><button class="primary" id="payBtn">💵 Thu tiền</button></div></div>` : ''}
+    ${canReturn ? `<div class="box2 row"><div style="flex:2"><label for="retNote">Khách trả hàng: nhập "SL trả" ở bảng trên, lý do</label><input id="retNote" maxlength="300" placeholder="VD: hàng lỗi, giao nhầm"></div>
+      <div style="flex:0 0 auto"><button class="danger" id="retBtn">↩ Trả hàng / hoàn tiền</button></div></div>` : ''}
+    <p class="row" style="margin-top:14px">
+      ${confirming ? '<button class="primary" id="confirmBtn">✓ Xác nhận đơn &amp; trừ kho</button><button class="danger" data-to="da_huy">Hủy đơn</button>' : ''}
+      ${(ACTIONS[o.status] || []).map(([s, label, cls]) => `<button class="${cls}" data-to="${s}">${label}</button>`).join('')}
+      ${o.status !== 'cho_xac_nhan' && o.status !== 'da_huy' ? '<button id="billA4">🖨 In phiếu giao (A4)</button><button id="bill80">🖨 In bill 80mm</button>' : ''}
+    </p>`;
+  if (!$('#dlg').open) $('#dlg').showModal();
+});
+
+// Cập nhật thành tiền khi nhân viên sửa số lượng giao hoặc đơn giá thời giá.
+const num0 = v => Math.max(0, Math.floor(Number(String(v).replace(/D/g, '')) || 0));
+const priceOf = n => { const el = document.querySelector(`[data-pn="${n}"]`); return el ? num0(el.value) : current.items[n].price; };
+$('#detail').addEventListener('input', e => {
+  const n = e.target.dataset.n ?? e.target.dataset.pn; if (n === undefined) return;
+  const qEl = document.querySelector(`.qty-in[data-n="${n}"]`), q = num0(qEl.value);
+  qEl.closest('tr').classList.toggle('changed', q !== current.items[n].ordered_qty);
+  $(`[data-line="${n}"]`).textContent = vnd(priceOf(n) * q);
+  $('#dTotal').textContent = vnd([...document.querySelectorAll('.qty-in')].reduce((s, el) => s + priceOf(el.dataset.n) * num0(el.value), 0));
+});
+
+$('#detail').addEventListener('click', safe(async e => {
+  if (e.target.id === 'billA4' || e.target.id === 'bill80') return printBill(current, e.target.id === 'bill80');
+  if (e.target.id === 'payBtn') {
+    await api(`/api/orders/${current.id}/pay`, { method: 'POST', body: { amount: num($('#payAmt').value) } });
+    toast('Đã ghi nhận thu tiền'); await open(current.id); return load();
+  }
+  if (e.target.id === 'retBtn') {
+    const items = [...document.querySelectorAll('.ret-in')].map(el => ({ product_id: current.items[el.dataset.ret].product_id, qty: num(el.value) })).filter(i => i.qty);
+    if (!items.length) return toast('Nhập số lượng trả ở cột "SL trả"', true);
+    if (!confirm('Ghi nhận khách trả hàng? Hàng được cộng lại kho, tiền đơn giảm tương ứng (đơn đã trả tiền thì hoàn phần chênh).')) return;
+    const o = await api(`/api/orders/${current.id}/return`, { method: 'POST', body: { items, note: $('#retNote').value } });
+    const r = o.returns.at(-1);
+    toast(r.refund ? `Đã trả hàng. Hoàn lại khách ${vnd(r.refund)}` : `Đã trả hàng, giảm ${vnd(r.value)}`); await open(current.id); return load();
+  }
+  const isConfirm = e.target.id === 'confirmBtn';
+  const to = isConfirm ? 'da_xac_nhan' : e.target.dataset.to; if (!to) return;
+  if (to === 'da_huy' && !confirm('Chắc chắn hủy đơn này?')) return;
+  const body = { status: to };
+  if (isConfirm) body.pay_status = document.querySelector('[name=pay]:checked')?.value;
+  // Giao xong: hỏi khách đã trả tiền chưa (COD) — đơn ghi nợ thì chọn Hủy để giữ công nợ.
+  if (to === 'da_giao' && current.total > current.paid) body.pay_status = confirm(`Khách đã thanh toán ${vnd(current.total - current.paid)} khi nhận hàng?\n\nOK = đã thu tiền · Hủy = chưa thanh toán (ghi nợ)`) ? 'paid' : 'unpaid';
+  if (isConfirm) body.items = [...document.querySelectorAll('.qty-in')].map(el => ({ product_id: current.items[el.dataset.n].product_id, qty: num0(el.value),
+    price: current.items[el.dataset.n].market_price ? priceOf(el.dataset.n) : undefined }));
+  e.target.disabled = true;
+  try {
+    const o = await api(`/api/orders/${current.id}/status`, { method: 'POST', body });
+    toast(isConfirm ? `Đã xác nhận đơn, tổng mới ${vnd(o.total)}` : 'Đã cập nhật đơn');
+    await open(current.id); load();
+    if (isConfirm && confirm('In bill mới cho đơn này?')) printBill(current, false);
+  } finally { e.target.disabled = false; }
+}));
+
+// Phiếu giao / bill: đen trắng, có SL khách đặt, SL giao thực tế và ô trống để khách tick khi nhận hàng.
+function printBill(o, k80) {
+  const changed = o.items.some(i => i.qty !== i.ordered_qty);
+  $('#bill').className = k80 ? 'k80' : '';
+  const rows = o.items.map((i, n) => k80
+    ? `<tr><td>${esc(i.name)}<br>${vnd(i.price)}</td><td class="c">${i.ordered_qty}</td><td class="c"><b>${i.qty}</b></td><td class="r">${vnd(i.price * i.qty)}</td><td class="c"><span class="box"></span></td></tr>`
+    : `<tr><td class="c">${n + 1}</td><td>${esc(i.name)}</td><td class="c">${i.ordered_qty}</td><td class="c"><b>${i.qty}</b></td><td class="r">${vnd(i.price)}</td><td class="r">${vnd(i.price * i.qty)}</td><td class="c"><span class="box"></span></td></tr>`).join('');
+  $('#bill').innerHTML = `<div class="c"><b style="font-size:1.25em">${esc(BRAND)} · KẺNG BBQ</b><br>
+      <b style="font-size:1.1em">PHIẾU GIAO HÀNG ${esc(o.code)}</b><br>Ngày ${time(o.updated_at)}</div>
+    ${o.customer_name ? `<p>Khách: <b>${esc(o.customer_name)}</b>${o.phone ? ' · ' + esc(o.phone) : ''}${o.address ? '<br>Địa chỉ: ' + esc(o.address) : ''}${o.note ? '<br>Ghi chú: ' + esc(o.note) : ''}</p>` : ''}
+    <table><thead><tr>${k80 ? '<th>Sản phẩm</th><th class="c">Đặt</th><th class="c">Giao</th><th class="r">Tiền</th><th class="c">✓</th>'
+      : '<th class="c">#</th><th>Sản phẩm</th><th class="c">SL đặt hàng</th><th class="c">SL giao thực tế</th><th class="r">Đơn giá</th><th class="r">Thành tiền</th><th class="c">Đã nhận</th>'}</tr></thead>
+    <tbody>${rows}</tbody>
+    <tfoot><tr><td colspan="${k80 ? 3 : 5}"><b>Tổng thanh toán${o.channel === 'online' ? ' (COD)' : ''}</b></td><td class="r"><b>${vnd(o.total)}</b></td><td></td></tr></tfoot></table>
+    <p>${changed ? 'Số lượng giao đã điều chỉnh theo thực tế kho, tiền tính theo SL giao. ' : ''}Khách kiểm hàng và đánh dấu ✓ vào ô "Đã nhận" từng dòng.</p>
+    ${k80 ? '<p><br>Khách ký nhận: ...................</p>' : '<table class="sign"><tr><td>Người giao<br><br><br><br></td><td>Người nhận<br>(ký, ghi rõ họ tên)<br><br><br></td></tr></table>'}`;
+  setTimeout(() => window.print(), 50);
+}
+
+$('#list').onclick = e => { const id = e.target.closest('tr[data-id]')?.dataset.id; if (id) open(id); };
+$('#close').onclick = () => $('#dlg').close();
+for (const id of ['#channel', '#status', '#unpaid']) $(id).onchange = load;
+let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(load, 300); };
+const qid = new URLSearchParams(location.search).get('id'); // mở từ trang Khách hàng
+if (qid) { $('#channel').value = ''; open(qid); }
+load(); setInterval(() => { if (!$('#dlg').open) load(); }, 20000);
+</script>
+</body>
+</html>

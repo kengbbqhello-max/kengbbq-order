@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QR cửa hàng · TỔNG KHO</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main style="text-align:center">
+  <div class="card" style="max-width:420px;margin:0 auto">
+    <h1 id="shop">Quét để đặt hàng</h1>
+    <img id="qr" alt="Mã QR trang đặt hàng" style="width:280px;height:280px">
+    <p><b>Quét mã bằng camera điện thoại để đặt hàng</b><br><span class="muted">Web đặt hàng riêng cho khách · đăng nhập bằng tài khoản tổng kho cấp · thanh toán khi nhận hàng</span></p>
+    <p class="muted" id="url" style="word-break:break-all"></p>
+  </div>
+  <div class="no-print card" style="max-width:420px;margin:0 auto">
+    <p><label for="custom">Địa chỉ web đặt hàng của khách (đổi nếu dùng tên miền riêng)</label><input id="custom"></p>
+    <button id="apply">Cập nhật mã QR</button> <button class="primary" onclick="print()">In mã QR</button>
+    <p class="muted">Điện thoại của khách phải vào được địa chỉ này (cùng Wi-Fi cửa hàng, hoặc server có địa chỉ công khai).</p>
+  </div>
+</main>
+<script type="module">
+import { $, api, initPage } from '/app.js';
+await initPage();
+const shop = await api('/api/public/shop');
+$('#shop').textContent = shop.name;
+const show = url => { $('#qr').src = '/api/qr.svg?text=' + encodeURIComponent(url); $('#url').textContent = url; $('#custom').value = url; };
+show((await api('/api/shop-url')).url);
+$('#apply').onclick = () => show($('#custom').value.trim());
+</script>
+</body>
+</html>
