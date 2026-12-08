@@ -66,6 +66,7 @@ App vẫn chạy trên máy tính ở kho; Cloudflare mở 2 địa chỉ công 
 
 Cách hoạt động: khách mở địa chỉ `*.workers.dev` → **Worker** trên Cloudflare (code ở `cloudflare/worker.js`) → **Workers VPC** → **đường hầm `kengbbq`** (dịch vụ Windows *Cloudflared*, tự chạy khi bật máy) → app trên máy này (cổng 3000 / 3001). Worker gửi kèm IP thật của người dùng, nên giới hạn đăng nhập sai vẫn tính riêng từng người.
 
+- **TỔNG KHO được bảo vệ thêm bằng Cloudflare Access** (Zero Trust Free): trước trang đăng nhập của app, Cloudflare hỏi email và gửi mã xác minh; chỉ người có trong danh sách được vào. Sửa danh sách: Cloudflare → Workers & Pages → tongkhokeng → tab **Access**. CHI NHÁNH ORDER không bị chặn. Trong mạng Wi-Fi kho, địa chỉ `http://192.168.x.x:3000` vẫn vào thẳng như trước.
 - **Máy kho phải bật và có mạng.** Khi máy tắt, 2 địa chỉ hiện trang "Máy chủ ở kho đang tắt hoặc mất mạng".
 - **App tự chạy khi đăng nhập Windows** (lối tắt "TONG KHO Keng BBQ" trong thư mục Startup, chạy `chay.bat` thu nhỏ). Đừng tắt cửa sổ đó.
 - **Mã QR đặt hàng** dùng địa chỉ CHI NHÁNH ORDER ở trên (biến `SHOP_URL` trong `chay.bat`).
