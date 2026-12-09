@@ -30,5 +30,10 @@ compatibility_flags = ["nodejs_compat"]
 [vars]
 APP_MODE = "${mode}"
 SHOP_URL = "https://kengbbq-order.pages.dev"
+
+# Hyperdrive nối tới Supabase (mã cấu hình, không phải bí mật)
+[[hyperdrive]]
+binding = "HYPERDRIVE"
+id = "070088671a13463d8c348a61fa56b50b"
 `);
 console.log('Đã dựng dist cho', mode);

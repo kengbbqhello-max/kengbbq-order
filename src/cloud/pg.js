@@ -20,9 +20,10 @@ function wrap(exec, transaction) {
 }
 
 // Supabase: kết nối bằng chuỗi kết nối "Transaction pooler" (cổng 6543), mỗi yêu cầu mở 1 kết nối ngắn.
-export function connectPostgres(url) {
+// ssl mặc định bật (trừ máy cục bộ). Qua Hyperdrive thì tắt: Hyperdrive tự lo mã hóa tới Supabase.
+export function connectPostgres(url, { ssl = !/localhost|127.0.0.1/.test(url) } = {}) {
   const sql = postgres(url, {
-    ssl: /localhost|127.0.0.1/.test(url) ? false : 'require', max: 1, prepare: false, fetch_types: false, idle_timeout: 5, connect_timeout: 10,
+    ssl: ssl ? 'require' : false, max: 1, prepare: false, fetch_types: false, idle_timeout: 5, connect_timeout: 10,
     types: { // bigint (đếm, tiền) và numeric (SUM) trả về số thường như SQLite cũ
       bigint: { to: 20, from: [20], parse: Number, serialize: String },
       numeric: { to: 1700, from: [1700], parse: Number, serialize: String },

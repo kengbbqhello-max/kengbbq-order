@@ -4,8 +4,10 @@ import { handle } from '../src/cloud/handler.js';
 import { connectPostgres } from '../src/cloud/pg.js';
 
 export async function onRequest({ request, env, waitUntil }) {
-  if (!env.DATABASE_URL) return Response.json({ error: 'Chưa cấu hình DATABASE_URL trên Cloudflare' }, { status: 500 });
-  const { db, close } = connectPostgres(env.DATABASE_URL);
+  // Ưu tiên Hyperdrive (kết nối ổn định, có mã hóa tới Supabase); không có thì dùng DATABASE_URL trực tiếp.
+  const url = env.HYPERDRIVE?.connectionString || env.DATABASE_URL;
+  if (!url) return Response.json({ error: 'Chưa cấu hình kết nối database (Hyperdrive hoặc DATABASE_URL)' }, { status: 500 });
+  const { db, close } = connectPostgres(url, { ssl: !env.HYPERDRIVE });
   try {
     return await handle(request, { env, db, assets: r => env.ASSETS.fetch(r) });
   } finally {
