@@ -54,7 +54,7 @@ async function showOrder(id) {
     <p class="muted">Đặt lúc ${time(o.created_at)}</p>
     <p><b>${esc(o.customer_name)}</b> · ${esc(o.phone)}<br>${esc(o.address)}${o.note ? `<br><i>${esc(o.note)}</i>` : ''}</p>
     <table><thead><tr><th>Sản phẩm</th>${changed ? '<th class="num">Đặt</th>' : ''}<th class="num">${changed ? 'Giao' : 'SL'}</th><th class="num">Tiền</th></tr></thead>
-    ${o.items.map(i => `<tr class="${i.qty !== i.ordered_qty ? 'changed' : ''}"><td>${esc(i.name)}</td>${changed ? `<td class="num">${i.ordered_qty}</td>` : ''}<td class="num">${i.qty}</td><td class="num">${vnd(i.price * i.qty)}</td></tr>`).join('')}
+    ${o.items.map(i => `<tr class="${i.qty !== i.ordered_qty ? 'changed' : ''}"><td>${esc(i.name)}</td>${changed ? `<td class="num">${qtyf(i.ordered_qty)}</td>` : ''}<td class="num">${qtyf(i.qty)}</td><td class="num">${vnd(Math.round(i.price * i.qty))}</td></tr>`).join('')}
     <tr><th colspan="${changed ? 3 : 2}">Tổng thanh toán khi nhận hàng</th><th class="num">${vnd(o.total)}</th></tr></table>
     ${changed ? '<p class="muted">Kho đã điều chỉnh số lượng giao theo thực tế, tổng tiền đã được tính lại.</p>' : ''}`;
 }

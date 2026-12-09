@@ -1,7 +1,7 @@
 // Web quản trị TỔNG KHO: chuyển từ server.js (Express + SQLite) sang Pages Functions + Postgres. Nghiệp vụ giữ nguyên.
 import bwipjs from 'bwip-js/browser';
 import { createRouter } from './mini.js';
-import { HttpError, int, str, norm, HASH_SQL } from './util.js';
+import { HttpError, int, dec, r3, str, norm, HASH_SQL } from './util.js';
 import { moveStock, ensureLot, applyOrderStock, buildLines, insertOrder, itemsOf, setupAuth } from './core.js';
 import { registerDeleteRoutes } from './delete.js';
 import { registerCashRoutes } from './cash.js';
@@ -82,7 +82,7 @@ async function returnLines(db, items, rows) {
   if (!Array.isArray(items)) throw new HttpError(400, 'Chọn sản phẩm cần trả');
   const lines = [];
   for (const i of items.filter(i => Number(i.qty) > 0)) {
-    const productId = int(i.product_id, 'Sản phẩm', 1), qty = int(i.qty, 'Số lượng trả', 1, 1e6);
+    const productId = int(i.product_id, 'Sản phẩm', 1), qty = dec(i.qty, 'Số lượng trả', 0.001, 1e6);
     const row = rows.find(r => r.product_id === productId);
     if (!row) throw new HttpError(400, 'Sản phẩm không có trong chứng từ');
     const name = (await db.get('SELECT name FROM products WHERE id = ?', productId)).name;
@@ -132,7 +132,7 @@ async function productInput(db, b, old = {}) {
     unit: pick('unit', v => str(v, 'đơn vị', { max: 20 }) || 'cái') ?? 'cái',
     price: pick('price', v => int(v, 'Giá bán')),
     cost: pick('cost', v => int(v, 'Giá vốn')) ?? 0,
-    low_stock: pick('low_stock', v => int(v, 'Tồn tối thiểu', 0, 1e6)),
+    low_stock: pick('low_stock', v => dec(v, 'Tồn tối thiểu', 0, 1e6)),
     active: pick('active', v => (v ? 1 : 0)) ?? 1,
     category_id: pick('category_id', v => (v === null || v === '' ? null : int(v, 'Phân loại', 1))) ?? null,
     market_price: pick('market_price', v => (v ? 1 : 0)) ?? 0,
@@ -408,7 +408,7 @@ export function createAdminApp(env = {}) {
   app.post('/api/stock-ins', need('admin', 'kho'), async (req, res) => {
     const { db } = req, b = req.body ?? {};
     if (!Array.isArray(b.items) || !b.items.length || b.items.length > 200) throw new HttpError(400, 'Phiếu nhập cần từ 1 đến 200 dòng');
-    const items = b.items.map(i => ({ product_id: int(i.product_id, 'Sản phẩm', 1), qty: int(i.qty, 'Số lượng nhập', 1, 1e6),
+    const items = b.items.map(i => ({ product_id: int(i.product_id, 'Sản phẩm', 1), qty: dec(i.qty, 'Số lượng nhập', 0.001, 1e6),
       cost: i.cost === undefined || i.cost === null || i.cost === '' ? null : int(i.cost, 'Giá nhập', 0, 1e12) }));
     const shipFee = int(b.ship_fee ?? 0, 'Phí ship', 0, 1e12);
     const supplierId = b.supplier_id ? int(b.supplier_id, 'Nhà cung cấp', 1) : null;
@@ -430,7 +430,7 @@ export function createAdminApp(env = {}) {
         const cost = i.cost ?? prod.cost; // để trống = giá vốn hiện tại
         if (prod.market_price) await t.run('UPDATE products SET cost = ? WHERE id = ?', cost, i.product_id); // giá tham khảo = giá nhập gần nhất
         await t.run('INSERT INTO stock_in_items (stock_in_id, product_id, lot_id, qty, cost) VALUES (?,?,?,?,?)', id, i.product_id, lot.id, i.qty, cost);
-        goods += cost * i.qty;
+        goods += Math.round(cost * i.qty);
         await moveStock(t, i.product_id, i.qty, 'nhap_kho', { stockInId: id, lotId: lot.id, userId: req.user.id, note: supplierName });
         lots.push({ product_id: i.product_id, lot_sku: lot.lot_sku, received_date: lot.received_date, qty: i.qty });
       }
@@ -464,10 +464,10 @@ export function createAdminApp(env = {}) {
       if (!si) throw new HttpError(404, 'Không tìm thấy đơn nhập');
       const lines = await returnLines(t, b.items, await t.all('SELECT id, product_id, qty, cost AS price, lot_id FROM stock_in_items WHERE stock_in_id = ?', id));
       for (const l of lines) {
-        await t.run('UPDATE stock_in_items SET qty = qty - ? WHERE id = ?', l.qty, l.row.id);
+        await t.run('UPDATE stock_in_items SET qty = round(qty - ?, 3) WHERE id = ?', l.qty, l.row.id);
         await moveStock(t, l.product_id, -l.qty, 'tra_ncc', { stockInId: id, lotId: l.row.lot_id, userId: req.user.id, note: str(b.note, 'lý do', { max: 300 }) });
       }
-      const goods = (await t.get('SELECT COALESCE(SUM(qty * cost), 0) AS v FROM stock_in_items WHERE stock_in_id = ?', id)).v;
+      const goods = (await t.get('SELECT COALESCE(SUM(round(qty * cost)), 0) AS v FROM stock_in_items WHERE stock_in_id = ?', id)).v;
       const total = goods + si.ship_fee;
       const { refund, paid } = afterReturn(si.paid, si.total, total);
       await t.run('UPDATE stock_ins SET goods_total = ?, total = ?, paid = ? WHERE id = ?', goods, total, paid, id);
@@ -481,7 +481,7 @@ export function createAdminApp(env = {}) {
   app.post('/api/stock-writeoff', need('admin', 'kho'), async (req, res) => {
     const b = req.body ?? {};
     const productId = int(b.product_id, 'Sản phẩm', 1);
-    const qty = int(b.qty, 'Số lượng hủy', 1, 1e6);
+    const qty = dec(b.qty, 'Số lượng hủy', 0.001, 1e6);
     const note = str(b.note, 'lý do hủy', { required: true, max: 500 });
     const stock = await req.db.tx(t => moveStock(t, productId, -qty, 'huy_hang', { note, userId: req.user.id }));
     res.json({ stock });
@@ -490,13 +490,13 @@ export function createAdminApp(env = {}) {
   app.post('/api/stock-adjust', need('admin', 'kho'), async (req, res) => {
     const b = req.body ?? {};
     const productId = int(b.product_id, 'Sản phẩm', 1);
-    const target = int(b.new_stock, 'Tồn kho thực tế', 0, 1e9);
+    const target = dec(b.new_stock, 'Tồn kho thực tế', 0, 1e9);
     const note = str(b.note, 'lý do', { required: true, max: 500 });
     const balance = await req.db.tx(async t => {
       const p = await t.get('SELECT stock FROM products WHERE id = ? FOR UPDATE', productId);
       if (!p) throw new HttpError(404, 'Không tìm thấy sản phẩm');
       if (p.stock === target) throw new HttpError(400, 'Tồn kho không thay đổi');
-      return moveStock(t, productId, target - p.stock, 'dieu_chinh', { note, userId: req.user.id });
+      return moveStock(t, productId, r3(target - p.stock), 'dieu_chinh', { note, userId: req.user.id });
     });
     res.json({ stock: balance });
   });
@@ -543,7 +543,7 @@ export function createAdminApp(env = {}) {
       await addPayment(t, 'thu', { customerId: cust?.id ?? null, orderId: id, amount: Math.min(paid, total), note: 'Bán tại quầy', userId: req.user.id, source: 'ban_quay' });
       // Trừ kho theo từng dòng quét: dòng có lot_id (quét tem lô) trừ đúng lô đó, còn lại xuất FIFO.
       for (const i of b.items)
-        await moveStock(t, Number(i.product_id), -Number(i.qty), 'ban_quay', { orderId: id, userId: req.user.id, lotId: i.lot_id ? int(i.lot_id, 'Lô', 1) : null });
+        await moveStock(t, Number(i.product_id), -dec(i.qty, 'Số lượng', 0.001, 999999), 'ban_quay', { orderId: id, userId: req.user.id, lotId: i.lot_id ? int(i.lot_id, 'Lô', 1) : null });
       await t.run('UPDATE orders SET stock_taken = 1 WHERE id = ?', id);
       return id;
     });
@@ -579,14 +579,14 @@ export function createAdminApp(env = {}) {
         const actual = new Map(b.items.map(i => [int(i.product_id, 'Sản phẩm', 1), i]));
         for (const l of await t.all('SELECT i.id, i.product_id, p.market_price FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = ?', id)) {
           const it = actual.get(l.product_id); if (!it) continue;
-          await t.run('UPDATE order_items SET ordered_qty = COALESCE(ordered_qty, qty), qty = ? WHERE id = ?', int(it.qty, 'Số lượng giao thực tế', 0, 9999), l.id);
+          await t.run('UPDATE order_items SET ordered_qty = COALESCE(ordered_qty, qty), qty = ? WHERE id = ?', dec(it.qty, 'Số lượng giao thực tế', 0, 9999), l.id);
           if (l.market_price && it.price !== undefined && it.price !== null && it.price !== '') { // thời giá: nhân viên chốt giá khi xác nhận
             const price = int(it.price, 'Đơn giá', 0, 1e12);
             await t.run('UPDATE order_items SET price = ? WHERE id = ?', price, l.id);
             await t.run('UPDATE products SET price = ? WHERE id = ?', price, l.product_id);
           }
         }
-        const sum = await t.get('SELECT COALESCE(SUM(qty), 0) AS n, COALESCE(SUM(price * qty), 0) AS total FROM order_items WHERE order_id = ?', id);
+        const sum = await t.get('SELECT COALESCE(SUM(qty), 0) AS n, COALESCE(SUM(round(price * qty)), 0) AS total FROM order_items WHERE order_id = ?', id);
         if (!sum.n) throw new HttpError(400, 'Không còn sản phẩm nào để giao, hãy hủy đơn thay vì xác nhận');
         await t.run('UPDATE orders SET total = ? WHERE id = ?', sum.total, id);
       }
@@ -631,7 +631,7 @@ export function createAdminApp(env = {}) {
         await t.run('UPDATE order_items SET ordered_qty = COALESCE(ordered_qty, qty), qty = qty - ? WHERE id = ?', l.qty, l.row.id);
         await moveStock(t, l.product_id, l.qty, 'tra_hang', { orderId: id, userId: req.user.id, note: str(b.note, 'lý do', { max: 300 }) });
       }
-      const total = (await t.get('SELECT COALESCE(SUM(price * qty), 0) AS v FROM order_items WHERE order_id = ?', id)).v;
+      const total = (await t.get('SELECT COALESCE(SUM(round(price * qty)), 0) AS v FROM order_items WHERE order_id = ?', id)).v;
       const { refund, paid } = afterReturn(o.paid, o.total, total);
       await t.run('UPDATE orders SET total = ?, paid = ?, updated_by = ?, updated_at = now() WHERE id = ?', total, paid, req.user.id, id);
       await insertReturn(t, 'khach', { orderId: id, customerId: o.customer_id, value: o.total - total, refund, lines, note: b.note, userId: req.user.id });
@@ -649,8 +649,8 @@ export function createAdminApp(env = {}) {
     const inRange = `o.status IN ('hoan_thanh','da_giao') AND ${doneDay} > ${vnToday(days)}`;
     const today = `o.status IN ('hoan_thanh','da_giao') AND ${doneDay} = ${vnToday(0)}`;
     const movesInRange = `${vnDay('m.created_at')} > ${vnToday(days)}`;
-    const kpi = sql => db.get(`SELECT COUNT(DISTINCT o.id) AS orders, COALESCE(SUM(i.price * i.qty), 0) AS revenue,
-                               COALESCE(SUM((i.price - i.cost) * i.qty), 0) AS profit, COALESCE(SUM(i.qty), 0) AS items
+    const kpi = sql => db.get(`SELECT COUNT(DISTINCT o.id) AS orders, COALESCE(SUM(round(i.price * i.qty)), 0) AS revenue,
+                               COALESCE(SUM(round((i.price - i.cost) * i.qty)), 0) AS profit, COALESCE(SUM(i.qty), 0) AS items
                                FROM orders o JOIN order_items i ON i.order_id = o.id WHERE ${sql}`);
     const moves = reason => db.all(`SELECT m.created_at, p.name, p.sku, p.unit, m.delta, m.balance_after - m.delta AS theory,
                                            m.balance_after AS actual, m.delta * m.unit_cost AS value, m.note, u.full_name AS user_name
@@ -665,11 +665,11 @@ export function createAdminApp(env = {}) {
                              SUM(CASE WHEN o.channel = 'quay' THEN o.total ELSE 0 END) AS quay,
                              SUM(CASE WHEN o.channel = 'online' THEN o.total ELSE 0 END) AS online
                            FROM orders o WHERE ${inRange} GROUP BY ${doneDay} ORDER BY day`),
-      daily_profit: await db.all(`SELECT ${doneDay} AS day, COALESCE(SUM((i.price - i.cost) * i.qty), 0) AS profit
+      daily_profit: await db.all(`SELECT ${doneDay} AS day, COALESCE(SUM(round((i.price - i.cost) * i.qty)), 0) AS profit
                                   FROM orders o JOIN order_items i ON i.order_id = o.id WHERE ${inRange} GROUP BY ${doneDay} ORDER BY day`),
       stock_by_cat: await db.all(`SELECT COALESCE(c.name, 'Khác') AS name, COALESCE(SUM(p.stock * p.cost), 0) AS value, COUNT(*) AS n
                                  FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.active = 1 GROUP BY COALESCE(c.name, 'Khác') ORDER BY value DESC LIMIT 12`),
-      top: await db.all(`SELECT MAX(i.name) AS name, SUM(i.qty) AS qty, SUM(i.price * i.qty) AS revenue
+      top: await db.all(`SELECT MAX(i.name) AS name, SUM(i.qty) AS qty, SUM(round(i.price * i.qty)) AS revenue
                          FROM orders o JOIN order_items i ON i.order_id = o.id WHERE ${inRange}
                          GROUP BY i.product_id ORDER BY qty DESC LIMIT 5`),
       online: await db.all("SELECT status, COUNT(*) AS n FROM orders WHERE channel = 'online' GROUP BY status"),

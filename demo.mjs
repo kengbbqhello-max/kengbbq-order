@@ -25,6 +25,7 @@ if (dataSql && existsSync(dataSql)) await pg.exec(readFileSync(dataSql, 'utf8'))
 else await pg.query(`insert into users (username, password_hash, full_name, role) values ('admin', 'x', 'Quản trị viên', 'admin')`);
 await pg.exec(readFileSync('supabase/04-nhat-ky-xoa.sql', 'utf8')); // nhật ký xóa (+ đánh dấu khách chưa có mật khẩu)
 await pg.exec(readFileSync('supabase/06-thu-chi.sql', 'utf8')); // sổ thu chi + sổ tiền
+await pg.exec(readFileSync('supabase/07-so-luong-thap-phan.sql', 'utf8')); // số lượng thập phân (kg lẻ)
 // Vài phiếu thu chi mẫu để xem trang Thu chi / Dòng tiền / Xuất dữ liệu
 for (const [kind, cat, amount, method, party, note, daysAgo] of [['thu', 'Vốn góp / đầu tư', 20000000, 'chuyen_khoan', 'Chủ quán', 'Vốn ban đầu', 6], ['chi', 'Thuê mặt bằng', 8000000, 'chuyen_khoan', 'Chủ nhà', 'Tiền thuê tháng 12', 5], ['chi', 'Điện nước', 1350000, 'tien_mat', 'EVN', 'Tiền điện tháng 11', 3], ['chi', 'Vận chuyển', 120000, 'tien_mat', 'Bác xe ôm', 'Giao hàng gấp', 1]])
   await pg.query(`insert into cash_entries (code, entry_at, kind, category_id, category_name, method, amount, counterparty, note, user_id) select 'DEMO' || (select coalesce(max(id), 0) + 1 from cash_entries), now() - ($7 || ' days')::interval, $1, id, name, $3, $4, $5, $6, 1 from cash_categories where name = $2`, [kind, cat, method, amount, party, note, String(daysAgo)]);

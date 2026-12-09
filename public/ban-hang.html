@@ -8,7 +8,7 @@
 <style>
   #scan { font-size: 1.2rem; padding: 12px; }
   .total { display: flex; justify-content: space-between; font-size: 1.3rem; font-weight: 700; margin: 12px 0; }
-  .qty { width: 64px; text-align: center; }
+  .qty { width: 84px; text-align: center; }
   .price-in { width: 130px; text-align: right; padding: 7px 10px; margin-top: 6px; border-color: var(--flame); background: #fff8f1; }
   .fifo-warn { border: 2px solid var(--flame); background: #fff4ea; color: #7a3a0c; border-radius: 12px; padding: 12px 14px; margin-top: 12px; display: flex; gap: 10px; align-items: flex-start; }
   .fifo-warn b { color: #5c2a06; }
@@ -65,14 +65,14 @@ function render() {
   let total = 0;
   $('#cart').innerHTML = [...cart.values()].map(({ p, qty, lots, warn, price }) => {
     const unit = p.market_price ? price : p.price; // thời giá: giá nhân viên nhập lúc bán
-    total += unit * qty;
+    total += Math.round(unit * qty);
     const lotInfo = [...lots.values()].map(({ lot, n }) => `${esc(lot.lot_sku)} ×${n}`).join(', ');
     return `<tr><td>${esc(p.name)}${p.market_price
-        ? `<div class="muted"><span class="badge warn">Thời giá</span> · còn ${p.stock}</div><input class="price-in" inputmode="numeric" data-price="${p.id}" value="${price}" aria-label="Đơn giá ${esc(p.name)} lúc bán">`
-        : `<div class="muted">${vnd(p.price)} · còn ${p.stock}</div>`}
+        ? `<div class="muted"><span class="badge warn">Thời giá</span> · còn ${qtyf(p.stock)}</div><input class="price-in" inputmode="numeric" data-price="${p.id}" value="${price}" aria-label="Đơn giá ${esc(p.name)} lúc bán">`
+        : `<div class="muted">${vnd(p.price)} · còn ${qtyf(p.stock)}</div>`}
       ${lotInfo ? `<div class="lot-tag ${warn ? 'warn' : ''}">${warn ? '⚠ ' : ''}Lô: ${lotInfo}</div>` : ''}</td>
-      <td><input class="qty" type="number" min="1" max="${p.stock}" value="${qty}" data-id="${p.id}"></td>
-      <td class="num">${vnd(unit * qty)}</td><td><button class="sm danger" data-del="${p.id}" aria-label="Xóa">✕</button></td></tr>`;
+      <td><input class="qty" type="number" min="0.001" step="0.001" max="${p.stock}" value="${qty}" data-id="${p.id}"></td>
+      <td class="num">${vnd(Math.round(unit * qty))}</td><td><button class="sm danger" data-del="${p.id}" aria-label="Xóa">✕</button></td></tr>`;
   }).join('') || '<tr><td colspan="4" class="empty">Chưa có sản phẩm</td></tr>';
   $('#total').textContent = vnd(total);
   const paid = Number($('#paid').value.replace(/\D/g, ''));
@@ -83,8 +83,8 @@ function render() {
 function add(p) {
   if (p.stock <= 0) return toast(`"${p.name}" đã hết hàng`, true), false;
   const item = cart.get(p.id) || { p, qty: 0, lots: new Map(), warn: false, price: p.price }; // price: điền sẵn giá gần nhất
-  if (item.qty + 1 > p.stock) return toast(`"${p.name}" chỉ còn ${p.stock}`, true), false;
-  item.qty++; item.p = p;
+  if (Math.round((item.qty + 1) * 1000) / 1000 > p.stock) return toast(`"${p.name}" chỉ còn ${qtyf(p.stock)}`, true), false;
+  item.qty = Math.round((item.qty + 1) * 1000) / 1000; item.p = p;
   if (p.lot) { // quét tem lô: nhớ lô để trừ đúng lô khi thanh toán
     const l = item.lots.get(p.lot.id) || { lot: p.lot, n: 0 };
     l.n++; item.lots.set(p.lot.id, l);
@@ -92,7 +92,7 @@ function add(p) {
     if (p.older_lots?.length) {
       item.warn = true;
       $('#fifoMsg').innerHTML = `<b>Chưa xuất hết lô cũ!</b> Đang bán <b>${esc(p.name)}</b> lô <code>${esc(p.lot.lot_sku)}</code> (nhập ${dmy(p.lot.received_date)}),
-        trong khi lô nhập trước vẫn còn: ${p.older_lots.map(l => `<code>${esc(l.lot_sku)}</code> (nhập ${dmy(l.received_date)}, còn ${l.qty_left})`).join(', ')}.
+        trong khi lô nhập trước vẫn còn: ${p.older_lots.map(l => `<code>${esc(l.lot_sku)}</code> (nhập ${dmy(l.received_date)}, còn ${qtyf(l.qty_left)})`).join(', ')}.
         <br>Nên lấy hàng lô cũ trước. Sản phẩm vẫn được thêm vào giỏ.`;
       $('#fifoWarn').hidden = false;
       navigator.vibrate?.([120, 60, 120]);
@@ -100,7 +100,7 @@ function add(p) {
   }
   cart.set(p.id, item);
   render();
-  return `${p.name} ×${item.qty}`; // hiện trên màn quét liên tục
+  return `${p.name} ×${qtyf(item.qty)}`; // hiện trên màn quét liên tục
 }
 
 // Gõ tên / SKU: gợi ý sản phẩm hiện ngay khi gõ. Enter hoặc máy quét: tìm theo mã vạch, SKU, SKU lô (kèm cảnh báo lô).
@@ -110,8 +110,8 @@ $('#cart').onchange = e => {
   const pid = Number(e.target.dataset.price);
   if (pid) { cart.get(pid).price = Math.max(0, Math.floor(Number(e.target.value.replace(/D/g, '')) || 0)); return render(); }
   const id = Number(e.target.dataset.id); if (!id) return;
-  const item = cart.get(id); const q = Math.floor(Number(e.target.value));
-  if (q < 1) cart.delete(id); else if (q > item.p.stock) { toast(`Chỉ còn ${item.p.stock}`, true); } else item.qty = q;
+  const item = cart.get(id); const q = numq(e.target.value);
+  if (q <= 0) cart.delete(id); else if (q > item.p.stock) { toast(`Chỉ còn ${qtyf(item.p.stock)}`, true); } else item.qty = q;
   render();
 };
 $('#cart').onclick = e => { const id = e.target.dataset.del; if (id) { cart.delete(Number(id)); render(); } };
@@ -166,7 +166,7 @@ document.addEventListener('keydown', e => { if (e.key === 'F9') { e.preventDefau
 function printReceipt(o) {
   const shop = $('#receipt');
   shop.innerHTML = `<div style="text-align:center"><b>HÓA ĐƠN BÁN HÀNG</b><br>${esc(o.code)} · ${time(o.created_at)}</div><hr>
-    <table>${o.items.map(i => `<tr><td colspan="2">${esc(i.name)}</td></tr><tr><td>${i.qty} x ${vnd(i.price)}</td><td style="text-align:right">${vnd(i.qty * i.price)}</td></tr>`).join('')}</table><hr>
+    <table>${o.items.map(i => `<tr><td colspan="2">${esc(i.name)}</td></tr><tr><td>${qtyf(i.qty)} x ${vnd(i.price)}</td><td style="text-align:right">${vnd(Math.round(i.qty * i.price))}</td></tr>`).join('')}</table><hr>
     ${o.customer_name ? `<p>Khách: ${esc(o.customer_name)}</p>` : ''}
     <table><tr><td>Tổng cộng</td><td style="text-align:right"><b>${vnd(o.total)}</b></td></tr>
     ${o.paid >= o.total ? `<tr><td>Khách đưa</td><td style="text-align:right">${vnd(o.paid)}</td></tr>

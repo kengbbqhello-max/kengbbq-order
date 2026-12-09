@@ -119,7 +119,7 @@ test('xuất dữ liệu: đủ 20 hạng mục, cột khớp từ điển, quy�
     'thanh_toan', 'thu_chi', 'ton_kho_theo_lo', 'ton_kho_tong', 'tong_hop_doanh_thu_ngay', 'tong_hop_phan_loai', 'tong_hop_san_pham', 'tra_hang', 'tuoi_no_khach', 'tuoi_no_ncc']);
   for (const d of cat) {
     assert.ok(d.columns.length >= 5, d.key);
-    for (const c of d.columns) { assert.ok(c.label, `${d.key}.${c.key} thiếu tên cột`); assert.ok(['text', 'int', 'money', 'date', 'datetime', 'flag', 'percent'].includes(c.type), `${d.key}.${c.key} kiểu ${c.type}`); }
+    for (const c of d.columns) { assert.ok(c.label, `${d.key}.${c.key} thiếu tên cột`); assert.ok(['text', 'int', 'qty', 'money', 'date', 'datetime', 'flag', 'percent'].includes(c.type), `${d.key}.${c.key} kiểu ${c.type}`); }
     assert.equal(new Set(d.columns.map(c => c.key)).size, d.columns.length, `${d.key} trùng khóa cột`);
     const r = await get(`/api/export/${d.key}?limit=1000`);
     assert.equal(r.status, 200, `${d.key}: ${JSON.stringify(r.data).slice(0, 200)}`);

@@ -1,5 +1,5 @@
 // Logic kho / đơn hàng / đăng nhập dùng chung cho 2 web (chuyển từ db.js + common.js bản SQLite, giữ nguyên nghiệp vụ).
-import { HttpError, int, str, vnDate, HASH_SQL, isBcrypt, rateLimit } from './util.js';
+import { HttpError, int, dec, r3, str, vnDate, HASH_SQL, isBcrypt, rateLimit } from './util.js';
 
 // ---------- kho ----------
 // Lấy hoặc tạo lô nhập của sản phẩm cho ngày hôm nay, cộng dồn số lượng nhập. SKU lô = SKU-YYMMDD.
@@ -17,7 +17,7 @@ export async function ensureLot(db, productId, qty, date = vnDate()) {
 export async function moveStock(db, productId, delta, reason, { orderId = null, stockInId = null, lotId = null, note = '', userId = null } = {}) {
   const p = await db.get('SELECT stock, name, cost FROM products WHERE id = ? FOR UPDATE', productId);
   if (!p) throw new HttpError(400, 'Sản phẩm không tồn tại');
-  const balance = p.stock + delta;
+  const balance = r3(p.stock + delta);
   if (balance < 0) throw new HttpError(409, `Không đủ hàng: ${p.name} (còn ${p.stock})`);
   if (delta < 0) lotId = (await takeFromLots(db, productId, p.stock, -delta, lotId)) ?? lotId;
   await db.run('UPDATE products SET stock = ?, updated_at = now() WHERE id = ?', balance, productId);
@@ -31,23 +31,23 @@ export async function moveStock(db, productId, delta, reason, { orderId = null, 
 // shortcut: hàng hoàn kho (hủy đơn, kiểm kho tăng) vào nhóm "chưa theo lô", không trả về đúng lô cũ; đủ cho truy xuất theo ngày nhập.
 async function takeFromLots(db, productId, stock, need, preferLotId) {
   const lots = await db.all('SELECT id, qty_left FROM product_lots WHERE product_id = ? AND qty_left > 0 ORDER BY received_date, id', productId);
-  const unlotted = stock - lots.reduce((s, l) => s + l.qty_left, 0);
+  const unlotted = r3(stock - lots.reduce((s, l) => s + l.qty_left, 0));
   let first = null;
   const pick = async l => {
     const n = Math.min(need, l.qty_left);
-    if (n > 0) { await db.run('UPDATE product_lots SET qty_left = qty_left - ? WHERE id = ?', n, l.id); l.qty_left -= n; need -= n; first ??= l.id; }
+    if (n > 0) { await db.run('UPDATE product_lots SET qty_left = qty_left - ? WHERE id = ?', n, l.id); l.qty_left = r3(l.qty_left - n); need = r3(need - n); first ??= l.id; }
   };
   const preferred = preferLotId && lots.find(l => l.id === preferLotId);
   if (preferred) await pick(preferred);
-  need -= Math.min(need, Math.max(0, unlotted));
-  for (const l of lots) { if (!need) break; await pick(l); }
+  need = r3(need - Math.min(need, Math.max(0, unlotted)));
+  for (const l of lots) { if (need <= 0) break; await pick(l); }
   return first;
 }
 
 // Trừ (sign = -1) hoặc hoàn (sign = +1) kho cho cả đơn theo số lượng giao thực tế.
 export async function applyOrderStock(db, orderId, sign, reason, userId) {
   const rows = await db.all('SELECT product_id, SUM(qty) AS qty FROM order_items WHERE order_id = ? GROUP BY product_id HAVING SUM(qty) > 0 ORDER BY product_id', orderId);
-  for (const r of rows) await moveStock(db, r.product_id, sign * r.qty, reason, { orderId, userId });
+  for (const r of rows) await moveStock(db, r.product_id, r3(sign * r.qty), reason, { orderId, userId });
 }
 
 // ---------- đơn hàng ----------
@@ -58,7 +58,7 @@ export async function buildLines(db, items, maxQty = 999, { staffPrice = false }
   const qty = new Map(), price = new Map();
   for (const i of items) {
     const id = int(i.product_id, 'Sản phẩm', 1);
-    qty.set(id, (qty.get(id) || 0) + int(i.qty, 'Số lượng', 1, maxQty));
+    qty.set(id, r3((qty.get(id) || 0) + dec(i.qty, 'Số lượng', 0.001, maxQty)));
     if (staffPrice && i.price !== undefined && i.price !== null && i.price !== '' && !price.has(id)) price.set(id, int(i.price, 'Đơn giá', 0, 1e12));
   }
   let total = 0;
@@ -67,7 +67,7 @@ export async function buildLines(db, items, maxQty = 999, { staffPrice = false }
     const p = await db.get('SELECT id, name, sku, price, cost, stock, market_price FROM products WHERE id = ? AND active = 1', id);
     if (!p) throw new HttpError(400, 'Có sản phẩm không còn bán, vui lòng tải lại trang');
     if (p.market_price && price.has(id)) p.price = price.get(id);
-    total += p.price * q;
+    total += Math.round(p.price * q); // tiền từng dòng làm tròn đến đồng
     lines.push({ ...p, qty: q });
   }
   return { lines, total };

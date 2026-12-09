@@ -15,7 +15,7 @@
       <p><label for="adjProduct">Sản phẩm</label><input id="adjProduct" autocomplete="off" required placeholder="Gõ tên, SKU hoặc quét mã…"></p>
       <p class="muted" id="adjCurrent"></p>
       <div class="row">
-        <div><label for="adjStock">Tồn thực tế đếm được</label><input id="adjStock" type="number" min="0" required></div>
+        <div><label for="adjStock">Tồn thực tế đếm được</label><input id="adjStock" type="number" min="0" step="0.001" required></div>
         <div><label for="adjNote">Lý do *</label><input id="adjNote" required maxlength="500" placeholder="VD: kiểm kho cuối tháng, hàng hỏng"></div>
       </div>
       <p><button class="primary">Lưu điều chỉnh</button></p>
@@ -26,7 +26,7 @@
       <p><label for="woProduct">Sản phẩm</label><input id="woProduct" autocomplete="off" required placeholder="Gõ tên, SKU hoặc quét mã…"></p>
       <p class="muted" id="woCurrent"></p>
       <div class="row">
-        <div><label for="woQty">Số lượng hủy</label><input id="woQty" type="number" min="1" required></div>
+        <div><label for="woQty">Số lượng hủy</label><input id="woQty" type="number" min="0.001" step="0.001" required></div>
         <div><label for="woReason">Lý do *</label><select id="woReason"><option>Hư hỏng</option><option>Hết hạn sử dụng</option><option>Đổ vỡ</option><option>Khác</option></select></div>
       </div>
       <p><label for="woNote">Ghi chú thêm</label><input id="woNote" maxlength="400" placeholder="VD: thịt bị rã đông, lô BO01-261201"></p>
@@ -68,7 +68,7 @@ const loadProducts = async () => {
 const chosen = {};
 const choose = (id, p) => {
   chosen[id] = p; $(id).value = label(p);
-  $(id === '#adjProduct' ? '#adjCurrent' : '#woCurrent').textContent = `${id === '#adjProduct' ? 'Tồn trên hệ thống' : 'Tồn hiện tại'}: ${p.stock} ${p.unit}`;
+  $(id === '#adjProduct' ? '#adjCurrent' : '#woCurrent').textContent = `${id === '#adjProduct' ? 'Tồn trên hệ thống' : 'Tồn hiện tại'}: ${qtyf(p.stock)} ${p.unit}`;
 };
 // Sản phẩm đã chọn (nếu ô vẫn đúng tên đó), không thì tìm theo chữ trong ô.
 const picked = async id => chosen[id] && $(id).value === label(chosen[id]) ? chosen[id] : findProduct(products, $(id).value);
@@ -83,7 +83,7 @@ for (const id of ['#adjProduct', '#woProduct']) {
 addEventListener('focus', () => loadProducts().catch(() => {}));
 
 // ---- điều chỉnh ----
-$('#adjProduct').oninput = () => { const p = find($('#adjProduct').value); $('#adjCurrent').textContent = p ? `Tồn trên hệ thống: ${p.stock} ${p.unit}` : ''; };
+$('#adjProduct').oninput = () => { const p = find($('#adjProduct').value); $('#adjCurrent').textContent = p ? `Tồn trên hệ thống: ${qtyf(p.stock)} ${p.unit}` : ''; };
 $('#adjForm').onsubmit = safe(async e => {
   e.preventDefault();
   const p = await picked('#adjProduct'); if (!p) return toast('Chọn sản phẩm trong danh sách', true);
@@ -92,7 +92,7 @@ $('#adjForm').onsubmit = safe(async e => {
 });
 
 // ---- báo hủy ----
-$('#woProduct').oninput = () => { const p = find($('#woProduct').value); $('#woCurrent').textContent = p ? `Tồn hiện tại: ${p.stock} ${p.unit}` : ''; };
+$('#woProduct').oninput = () => { const p = find($('#woProduct').value); $('#woCurrent').textContent = p ? `Tồn hiện tại: ${qtyf(p.stock)} ${p.unit}` : ''; };
 $('#woForm').onsubmit = safe(async e => {
   e.preventDefault();
   const p = await picked('#woProduct'); if (!p) return toast('Chọn sản phẩm trong danh sách', true);
@@ -109,7 +109,7 @@ const loadHist = safe(async () => {
   if (p) q.set('product_id', p.id);
   const rows = await api('/api/stock-moves?' + q);
   $('#hist').innerHTML = rows.map(m => `<tr><td>${time(m.created_at)}</td><td>${esc(m.name)}<div class="muted">${esc(m.sku)}</div></td>
-    <td>${REASON[m.reason]}</td><td class="num ${m.delta > 0 ? 'plus' : 'minus'}">${m.delta > 0 ? '+' : ''}${m.delta}</td><td class="num">${m.balance_after}</td>
+    <td>${REASON[m.reason]}</td><td class="num ${m.delta > 0 ? 'plus' : 'minus'}">${m.delta > 0 ? '+' : ''}${qtyf(m.delta)}</td><td class="num">${qtyf(m.balance_after)}</td>
     <td>${m.order_code ? esc(m.order_code) : m.stock_in_id ? 'Đơn nhập #' + m.stock_in_id : ''} ${m.lot_sku ? `<code>${esc(m.lot_sku)}</code>` : ''} <span class="muted">${esc(m.note)}</span></td>
     <td>${esc(m.user_name || '')}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Chưa có thay đổi nào</td></tr>';
 });

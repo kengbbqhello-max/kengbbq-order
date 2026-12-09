@@ -87,14 +87,14 @@ const open = safe(async id => {
     ${confirming ? '<p class="badge warn" style="white-space:normal">Khách đặt không giới hạn theo tồn kho. SL giao thực tế đã điền sẵn tối đa bằng tồn hiện có (dòng tô đỏ là thiếu hàng) — kiểm lại, sửa nếu cần (0 = không giao), rồi bấm Xác nhận.</p>' : ''}
     <div style="overflow-x:auto"><table><thead><tr><th>Sản phẩm</th><th class="num">SL đặt</th>${confirming ? '<th class="num">Tồn kho</th>' : ''}<th class="num">${confirming ? 'SL giao thực tế' : 'SL giao'}</th><th class="num">Đơn giá</th><th class="num">Thành tiền</th>${canReturn ? '<th class="num">SL trả</th>' : ''}</tr></thead><tbody>
       ${o.items.map((i, n) => { if (confirming) i.qty = Math.min(i.ordered_qty, Math.max(0, i.stock)); return i; }).map((i, n) => `<tr class="${i.qty !== i.ordered_qty ? 'changed' : ''}"><td>${esc(i.name)}<div class="muted">${esc(i.sku)}</div></td>
-        <td class="num">${i.ordered_qty}</td>${confirming ? `<td class="num ${i.stock < i.ordered_qty ? 'minus' : ''}">${i.stock}</td>` : ''}
-        <td class="num">${confirming ? `<input class="qty-in" type="number" min="0" max="9999" value="${i.qty}" data-n="${n}" aria-label="Số lượng giao thực tế ${esc(i.name)}">` : i.qty}</td>
-        <td class="num">${confirming && i.market_price ? `<input class="price-in" inputmode="numeric" value="${i.price}" data-pn="${n}" aria-label="Đơn giá thời giá ${esc(i.name)}"><div class="muted">thời giá</div>` : vnd(i.price)}</td><td class="num" data-line="${n}">${vnd(i.price * i.qty)}</td>
-        ${canReturn ? `<td class="num"><input class="ret-in" type="number" min="0" max="${i.qty}" value="0" data-ret="${n}" aria-label="Số lượng trả ${esc(i.name)}" ${i.qty ? '' : 'disabled'}></td>` : ''}</tr>`).join('')}
-    </tbody><tfoot><tr><th colspan="${confirming ? 5 : 4}">Tổng cộng${noDebt(o.status) ? '' : ` · đã trả ${vnd(Math.min(o.paid, o.total))}`}</th><th class="num" id="dTotal">${vnd(o.items.reduce((s, i) => s + i.price * i.qty, 0))}</th>${canReturn ? '<th></th>' : ''}</tr></tfoot></table></div>
+        <td class="num">${qtyf(i.ordered_qty)}</td>${confirming ? `<td class="num ${i.stock < i.ordered_qty ? 'minus' : ''}">${qtyf(i.stock)}</td>` : ''}
+        <td class="num">${confirming ? `<input class="qty-in" type="number" min="0" step="0.001" max="9999" value="${i.qty}" data-n="${n}" aria-label="Số lượng giao thực tế ${esc(i.name)}">` : i.qty}</td>
+        <td class="num">${confirming && i.market_price ? `<input class="price-in" inputmode="numeric" value="${i.price}" data-pn="${n}" aria-label="Đơn giá thời giá ${esc(i.name)}"><div class="muted">thời giá</div>` : vnd(i.price)}</td><td class="num" data-line="${n}">${vnd(Math.round(i.price * i.qty))}</td>
+        ${canReturn ? `<td class="num"><input class="ret-in" type="number" min="0" step="0.001" max="${i.qty}" value="0" data-ret="${n}" aria-label="Số lượng trả ${esc(i.name)}" ${i.qty ? '' : 'disabled'}></td>` : ''}</tr>`).join('')}
+    </tbody><tfoot><tr><th colspan="${confirming ? 5 : 4}">Tổng cộng${noDebt(o.status) ? '' : ` · đã trả ${vnd(Math.min(o.paid, o.total))}`}</th><th class="num" id="dTotal">${vnd(o.items.reduce((s, i) => s + Math.round(i.price * i.qty), 0))}</th>${canReturn ? '<th></th>' : ''}</tr></tfoot></table></div>
     ${confirming ? `<div class="pay-choice"><label><input type="radio" name="pay" value="unpaid" checked> Chưa thanh toán (khách trả sau / COD)</label>
       <label><input type="radio" name="pay" value="paid"> Đã thanh toán</label></div>` : ''}
-    ${o.returns?.length ? `<p class="muted" style="margin-top:10px">Đã trả hàng: ${o.returns.map(r => `${time(r.created_at)} · ${JSON.parse(r.items).map(i => `${esc(i.name)} ×${i.qty}`).join(', ')} · ${vnd(r.value)}${r.refund ? ` (hoàn tiền ${vnd(r.refund)})` : ''}`).join('<br>')}</p>` : ''}
+    ${o.returns?.length ? `<p class="muted" style="margin-top:10px">Đã trả hàng: ${o.returns.map(r => `${time(r.created_at)} · ${JSON.parse(r.items).map(i => `${esc(i.name)} ×${qtyf(i.qty)}`).join(', ')} · ${vnd(r.value)}${r.refund ? ` (hoàn tiền ${vnd(r.refund)})` : ''}`).join('<br>')}</p>` : ''}
     ${debt ? `<div class="box2 row"><div><label for="payAmt">Thu tiền (còn nợ ${vnd(debt)})</label><input id="payAmt" type="number" min="1" max="${debt}" value="${debt}"></div>
       <div style="flex:0 0 auto"><button class="primary" id="payBtn">💵 Thu tiền</button></div></div>` : ''}
     ${canReturn ? `<div class="box2 row"><div style="flex:2"><label for="retNote">Khách trả hàng: nhập "SL trả" ở bảng trên, lý do</label><input id="retNote" maxlength="300" placeholder="VD: hàng lỗi, giao nhầm"></div>
@@ -112,10 +112,10 @@ const num0 = v => Math.max(0, Math.floor(Number(String(v).replace(/D/g, '')) || 
 const priceOf = n => { const el = document.querySelector(`[data-pn="${n}"]`); return el ? num0(el.value) : current.items[n].price; };
 $('#detail').addEventListener('input', e => {
   const n = e.target.dataset.n ?? e.target.dataset.pn; if (n === undefined) return;
-  const qEl = document.querySelector(`.qty-in[data-n="${n}"]`), q = num0(qEl.value);
+  const qEl = document.querySelector(`.qty-in[data-n="${n}"]`), q = numq(qEl.value);
   qEl.closest('tr').classList.toggle('changed', q !== current.items[n].ordered_qty);
-  $(`[data-line="${n}"]`).textContent = vnd(priceOf(n) * q);
-  $('#dTotal').textContent = vnd([...document.querySelectorAll('.qty-in')].reduce((s, el) => s + priceOf(el.dataset.n) * num0(el.value), 0));
+  $(`[data-line="${n}"]`).textContent = vnd(Math.round(priceOf(n) * q));
+  $('#dTotal').textContent = vnd([...document.querySelectorAll('.qty-in')].reduce((s, el) => s + Math.round(priceOf(el.dataset.n) * numq(el.value)), 0));
 });
 
 $('#detail').addEventListener('click', safe(async e => {
@@ -125,7 +125,7 @@ $('#detail').addEventListener('click', safe(async e => {
     toast('Đã ghi nhận thu tiền'); await open(current.id); return load();
   }
   if (e.target.id === 'retBtn') {
-    const items = [...document.querySelectorAll('.ret-in')].map(el => ({ product_id: current.items[el.dataset.ret].product_id, qty: num(el.value) })).filter(i => i.qty);
+    const items = [...document.querySelectorAll('.ret-in')].map(el => ({ product_id: current.items[el.dataset.ret].product_id, qty: numq(el.value) })).filter(i => i.qty);
     if (!items.length) return toast('Nhập số lượng trả ở cột "SL trả"', true);
     if (!confirm('Ghi nhận khách trả hàng? Hàng được cộng lại kho, tiền đơn giảm tương ứng (đơn đã trả tiền thì hoàn phần chênh).')) return;
     const o = await api(`/api/orders/${current.id}/return`, { method: 'POST', body: { items, note: $('#retNote').value } });
@@ -139,7 +139,7 @@ $('#detail').addEventListener('click', safe(async e => {
   if (isConfirm) body.pay_status = document.querySelector('[name=pay]:checked')?.value;
   // Giao xong: hỏi khách đã trả tiền chưa (COD) — đơn ghi nợ thì chọn Hủy để giữ công nợ.
   if (to === 'da_giao' && current.total > current.paid) body.pay_status = confirm(`Khách đã thanh toán ${vnd(current.total - current.paid)} khi nhận hàng?\n\nOK = đã thu tiền · Hủy = chưa thanh toán (ghi nợ)`) ? 'paid' : 'unpaid';
-  if (isConfirm) body.items = [...document.querySelectorAll('.qty-in')].map(el => ({ product_id: current.items[el.dataset.n].product_id, qty: num0(el.value),
+  if (isConfirm) body.items = [...document.querySelectorAll('.qty-in')].map(el => ({ product_id: current.items[el.dataset.n].product_id, qty: numq(el.value),
     price: current.items[el.dataset.n].market_price ? priceOf(el.dataset.n) : undefined }));
   e.target.disabled = true;
   try {
@@ -155,8 +155,8 @@ function printBill(o, k80) {
   const changed = o.items.some(i => i.qty !== i.ordered_qty);
   $('#bill').className = k80 ? 'k80' : '';
   const rows = o.items.map((i, n) => k80
-    ? `<tr><td>${esc(i.name)}<br>${vnd(i.price)}</td><td class="c">${i.ordered_qty}</td><td class="c"><b>${i.qty}</b></td><td class="r">${vnd(i.price * i.qty)}</td><td class="c"><span class="box"></span></td></tr>`
-    : `<tr><td class="c">${n + 1}</td><td>${esc(i.name)}</td><td class="c">${i.ordered_qty}</td><td class="c"><b>${i.qty}</b></td><td class="r">${vnd(i.price)}</td><td class="r">${vnd(i.price * i.qty)}</td><td class="c"><span class="box"></span></td></tr>`).join('');
+    ? `<tr><td>${esc(i.name)}<br>${vnd(i.price)}</td><td class="c">${qtyf(i.ordered_qty)}</td><td class="c"><b>${qtyf(i.qty)}</b></td><td class="r">${vnd(Math.round(i.price * i.qty))}</td><td class="c"><span class="box"></span></td></tr>`
+    : `<tr><td class="c">${n + 1}</td><td>${esc(i.name)}</td><td class="c">${qtyf(i.ordered_qty)}</td><td class="c"><b>${qtyf(i.qty)}</b></td><td class="r">${vnd(i.price)}</td><td class="r">${vnd(Math.round(i.price * i.qty))}</td><td class="c"><span class="box"></span></td></tr>`).join('');
   $('#bill').innerHTML = `<div class="c"><b style="font-size:1.25em">${esc(BRAND)} · KẺNG BBQ</b><br>
       <b style="font-size:1.1em">PHIẾU GIAO HÀNG ${esc(o.code)}</b><br>Ngày ${time(o.updated_at)}</div>
     ${o.customer_name ? `<p>Khách: <b>${esc(o.customer_name)}</b>${o.phone ? ' · ' + esc(o.phone) : ''}${o.address ? '<br>Địa chỉ: ' + esc(o.address) : ''}${o.note ? '<br>Ghi chú: ' + esc(o.note) : ''}</p>` : ''}

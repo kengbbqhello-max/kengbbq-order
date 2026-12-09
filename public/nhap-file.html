@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cập nhật sản phẩm bằng file · TỔNG KHO</title>
+<title>Nhập xuất dữ liệu · TỔNG KHO</title>
 <link rel="icon" href="/logo.png">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -15,11 +15,14 @@
   .errbox { border: 2px solid #d9644a; background: #fcf1ee; border-radius: 12px; padding: 12px 16px; margin: 10px 0; } .errbox ul { margin: 8px 0; max-height: 220px; overflow: auto; } .errbox b { color: #b5391f; }
   .sum span { margin-right: 14px; font-weight: 700; } .scroll { max-height: 60vh; overflow: auto; }
   .tpl button { margin: 3px 6px 3px 0; }
+  .dtabs { display: flex; gap: 8px; margin: -6px 0 16px; flex-wrap: wrap; } .dtabs a { padding: 9px 18px; border-radius: 99px; border: 1px solid #d8c7b3; background: #fbf6ef; color: #5b3a29; font-weight: 600; text-decoration: none; }
+  .dtabs a.on { background: #5b3a29; color: #fff; border-color: #5b3a29; }
 </style>
 </head>
 <body>
 <main>
-  <div class="page-head"><h1>Cập nhật sản phẩm bằng file</h1></div>
+  <div class="page-head"><h1>Nhập xuất dữ liệu</h1></div>
+  <nav class="dtabs" id="dtabs"><a href="/xuat-du-lieu.html" class="" data-admin>📤 Xuất dữ liệu</a><a href="/nhap-file.html" class="on">📥 Nhập sản phẩm từ file</a></nav>
 
   <section class="card">
     <h2>1. Tải file mẫu</h2>
@@ -37,6 +40,7 @@
         <li><b>Ô để trống = giữ nguyên</b>, nên file chỉ cần có những cột bạn muốn đổi (ví dụ chỉ Mã + Giá bán để cập nhật giá nhanh).</li>
         <li><b>Phân loại</b>: ghi tên; chưa có thì web tự tạo. <b>Đang bán</b>: Có / Không. <b>Giá</b> ghi số, dấu chấm và chữ đ vẫn đọc được.</li>
         <li><b>Tồn kho thực tế</b>: nếu điền và khác tồn hiện tại, web ghi một lần điều chỉnh kho (có lưu lịch sử). Để trống nếu không muốn đụng đến tồn kho.</li>
+        <li><b>Số lượng lẻ</b> (kg) ghi như 12,5 hoặc 12.5, tối đa 3 chữ số sau dấu phẩy (1,375 kg).</li>
         <li>Mỗi lần tối đa 1000 dòng. Luôn có bước xem trước, chưa bấm Áp dụng thì chưa có gì thay đổi.</li>
       </ul>
     </details>
@@ -74,10 +78,11 @@
 <script type="module">
 import { $, api, esc, toast, safe, initPage } from '/app.js';
 import { buildXlsx, buildCsv } from '/xlsx-lite.js';
-await initPage();
+const me = await initPage();
+if (me.role !== 'admin') document.querySelector('#dtabs [data-admin]').remove(); // quản lý kho chỉ có phần nhập
 
 const COLS = [['sku', 'Mã (SKU)', 'text'], ['name', 'Tên sản phẩm', 'text'], ['unit', 'Đơn vị', 'text'], ['category', 'Phân loại', 'text'], ['price', 'Giá bán', 'money'], ['cost', 'Giá vốn', 'money'],
-  ['low_stock', 'Tồn tối thiểu', 'int'], ['active', 'Đang bán', 'text'], ['barcode', 'Mã vạch', 'text'], ['stock', 'Tồn kho thực tế', 'int']];
+  ['low_stock', 'Tồn tối thiểu', 'qty'], ['active', 'Đang bán', 'text'], ['barcode', 'Mã vạch', 'text'], ['stock', 'Tồn kho thực tế', 'qty']];
 const ALIAS = { sku: ['ma', 'masku', 'sku', 'masp', 'mahang', 'masanpham'], name: ['ten', 'tensanpham', 'tensp', 'tenhang'], unit: ['donvi', 'dvt', 'donvitinh'], category: ['phanloai', 'nhom', 'danhmuc', 'loai'],
   price: ['giaban', 'gia', 'giabanle'], cost: ['giavon', 'gianhap', 'giagoc'], low_stock: ['tontoithieu', 'toithieu', 'min', 'tonmin'], active: ['dangban', 'trangthai', 'kinhdoanh'],
   barcode: ['mavach', 'barcode'], stock: ['tonkho', 'tonkhothucte', 'tonthucte', 'tonkhohientai', 'slton', 'soluongton'] };
@@ -162,7 +167,7 @@ $('#onlyErr').onchange = show;
 // File lỗi: đúng các cột của mẫu + cột "Lý do lỗi", sửa xong nhập lại được ngay (web bỏ qua cột Lý do lỗi).
 $('#errDl').onclick = safe(async () => {
   const byRow = new Map(rows.map(r => [r._row, r])), bad = last.rows.filter(r => r.action === 'loi');
-  const cols = [...COLS.map(([key, label, type]) => ({ key, label, type: type === 'money' || type === 'int' ? 'text' : type })), { key: 'err', label: 'Lý do lỗi', type: 'text' }];
+  const cols = [...COLS.map(([key, label, type]) => ({ key, label, type: ['money', 'int', 'qty'].includes(type) ? 'text' : type })), { key: 'err', label: 'Lý do lỗi', type: 'text' }];
   const data = bad.map(b => [...COLS.map(([k]) => byRow.get(b.row)?.[k] ?? ''), b.error]);
   dl(new Blob([buildXlsx([{ name: 'San_pham', columns: cols, header: cols.map(c => c.label), rows: data }])], { type: XLSX_T }), 'keng-bbq_san-pham_dong-loi.xlsx');
   toast(`Đã tải ${bad.length} dòng lỗi`);

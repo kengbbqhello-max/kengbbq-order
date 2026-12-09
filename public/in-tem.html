@@ -54,7 +54,7 @@ function render() {
   const [w, h] = $('#size').value.split('x');
   document.documentElement.style.setProperty('--w', w + 'mm'); document.documentElement.style.setProperty('--h', h + 'mm');
   $('#lines').innerHTML = lines.map((l, i) => `<tr><td>${esc(l.p.name)}<div class="muted">${esc(l.p.sku)}</div></td>
-    <td><select data-lot="${i}">${l.lots.map(x => `<option value="${esc(x.lot_sku)}" ${x.lot_sku === l.lot ? 'selected' : ''}>${esc(x.lot_sku)} · nhập ${dmy(x.received_date)} · còn ${x.qty_left}</option>`).join('')}
+    <td><select data-lot="${i}">${l.lots.map(x => `<option value="${esc(x.lot_sku)}" ${x.lot_sku === l.lot ? 'selected' : ''}>${esc(x.lot_sku)} · nhập ${dmy(x.received_date)} · còn ${qtyf(x.qty_left)}</option>`).join('')}
       <option value="" ${l.lot ? '' : 'selected'}>Không theo lô (${esc(l.p.barcode || l.p.sku)})</option></select></td>
     <td>${vnd(l.p.price)}</td><td><input type="number" min="1" max="500" value="${l.n}" data-n="${i}" style="width:80px"></td>
     <td><button class="sm danger" data-del="${i}" aria-label="Bỏ dòng">✕</button></td></tr>`).join('')

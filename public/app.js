@@ -3,6 +3,11 @@ import { scan } from '/scanner.js';
 import { ic, gi } from '/icons.js'; // bộ icon kính V10; cũng tự đổi emoji còn sót thành icon
 export { ic, gi };
 export const $ = s => document.querySelector(s);
+// Số lượng hàng (kg lẻ): hiện kiểu Việt Nam, tối đa 3 chữ số sau dấu phẩy (1,375). numq đọc ô nhập "1,5" hoặc "1.5", làm tròn 3 chữ số.
+// shortcut: gắn vào globalThis để mọi trang dùng ngay trong template mà không phải sửa danh sách import, đổi sang import nếu có thêm nhiều trang.
+export const qtyf = n => Number(n ?? 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
+export const numq = v => Math.max(0, Math.round((Number(String(v ?? '').replace(',', '.')) || 0) * 1000) / 1000);
+globalThis.qtyf = qtyf; globalThis.numq = numq;
 export const vnd = n => Number(n || 0).toLocaleString('vi-VN') + ' ₫';
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const time = iso => iso ? new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' }) : '';
@@ -47,13 +52,13 @@ const MENU = [
   ['/nhap-hang.html', 'inbox', 'Nhập hàng', ['admin', 'kho']],
   ['/kho.html', 'store', 'Kho', ['admin', 'kho']],
   ['/ton-kho.html', 'clipboard', 'Tồn kho tổng', ['admin', 'kho']],
-  ['/nhap-file.html', 'upload', 'Nhập từ file', ['admin', 'kho']],
+  ['/nhap-file.html', 'upload', 'Nhập xuất dữ liệu', ['kho']], // admin vào qua mục trên (cùng trang, 2 thẻ)
   ['/thu-chi.html', 'wallet', 'Thu chi', ['admin', 'nhan_vien']],
   ['/khach-hang.html', 'contact', 'Khách hàng', ['admin', 'nhan_vien']],
   ['/nha-cung-cap.html', 'truck', 'Nhà cung cấp', ['admin', 'kho']],
   ['/in-tem.html', 'tag', 'In tem', ['admin', 'kho']],
   ['/qr-cua-hang.html', 'phone', 'QR đặt hàng', ['admin', 'kho', 'nhan_vien']],
-  ['/xuat-du-lieu.html', 'upload', 'Xuất dữ liệu', ['admin']],
+  ['/xuat-du-lieu.html', 'upload', 'Nhập xuất dữ liệu', ['admin']],
   ['/nguoi-dung.html', 'users', 'Tài khoản', ['admin']],
 ];
 export const BRAND = 'TỔNG KHO';
@@ -64,7 +69,7 @@ const initials = n => String(n || '?').trim().split(/s+/).slice(-1)[0][0]?.toUpp
 export async function initPage() {
   const { user } = await api('/api/auth/me');
   const items = MENU.filter(m => m[3].includes(user.role));
-  const link = ([href, ic, label]) => `<a href="${href}" class="${location.pathname === href ? 'on' : ''}"><span class="ic">${gi(ic)}</span><span class="lbl">${label}</span></a>`;
+  const link = ([href, ic, label]) => `<a href="${href}" class="${location.pathname === href || (href === '/xuat-du-lieu.html' && location.pathname === '/nhap-file.html') ? 'on' : ''}"><span class="ic">${gi(ic)}</span><span class="lbl">${label}</span></a>`;
   const tabs = items.slice(0, 4), inTabs = tabs.some(m => m[0] === location.pathname);
 
   const side = document.createElement('aside');

@@ -38,12 +38,12 @@ export function stockReportQuery({ from, to }) {
       COALESCE(-SUM(m.delta) FILTER (WHERE ${inP} AND m.reason = 'huy_hang'), 0) AS huy_hang, COALESCE(-SUM(m.delta) FILTER (WHERE ${inP} AND m.reason = 'tra_ncc'), 0) AS tra_ncc,
       COALESCE(-SUM(m.delta) FILTER (WHERE ${inP} AND m.reason = 'dieu_chinh' AND m.delta < 0), 0) AS kiem_kho_giam FROM stock_moves m GROUP BY m.product_id)
     SELECT * FROM (SELECT p.id AS san_pham_id, p.sku, p.name AS ten, p.unit AS don_vi, c.name AS phan_loai, c.sort_order AS c_ord, p.sort_order AS p_ord, p.active AS dang_ban,
-      '${from}'::text AS tu_ngay, '${to}'::text AS den_ngay, COALESCE(v.nhap, 0)::int AS nhap, COALESCE(v.xuat, 0)::int AS xuat,
-      (p.stock - COALESCE(v.sau, 0) - COALESCE(v.nhap, 0) + COALESCE(v.xuat, 0))::int AS ton_dau, round(COALESCE(a.a_dau, p.cost))::bigint AS don_gia_ton_dau,
+      '${from}'::text AS tu_ngay, '${to}'::text AS den_ngay, COALESCE(v.nhap, 0)::numeric AS nhap, COALESCE(v.xuat, 0)::numeric AS xuat,
+      (p.stock - COALESCE(v.sau, 0) - COALESCE(v.nhap, 0) + COALESCE(v.xuat, 0))::numeric AS ton_dau, round(COALESCE(a.a_dau, p.cost))::bigint AS don_gia_ton_dau,
       round((p.stock - COALESCE(v.sau, 0) - COALESCE(v.nhap, 0) + COALESCE(v.xuat, 0)) * COALESCE(a.a_dau, p.cost))::bigint AS gia_tri_ton_dau,
-      (p.stock - COALESCE(v.sau, 0))::int AS ton_cuoi, round(COALESCE(a.a_cuoi, p.cost))::bigint AS don_gia_ton_cuoi, round((p.stock - COALESCE(v.sau, 0)) * COALESCE(a.a_cuoi, p.cost))::bigint AS gia_tri_ton_cuoi,
-      COALESCE(v.nhap_kho, 0)::int AS nhap_kho, COALESCE(v.khach_tra, 0)::int AS khach_tra, COALESCE(v.hoan_kho_don, 0)::int AS hoan_kho_don, COALESCE(v.kiem_kho_tang, 0)::int AS kiem_kho_tang,
-      COALESCE(v.ban_quay, 0)::int AS ban_quay, COALESCE(v.don_online, 0)::int AS don_online, COALESCE(v.huy_hang, 0)::int AS huy_hang, COALESCE(v.tra_ncc, 0)::int AS tra_ncc, COALESCE(v.kiem_kho_giam, 0)::int AS kiem_kho_giam
+      (p.stock - COALESCE(v.sau, 0))::numeric AS ton_cuoi, round(COALESCE(a.a_cuoi, p.cost))::bigint AS don_gia_ton_cuoi, round((p.stock - COALESCE(v.sau, 0)) * COALESCE(a.a_cuoi, p.cost))::bigint AS gia_tri_ton_cuoi,
+      COALESCE(v.nhap_kho, 0)::numeric AS nhap_kho, COALESCE(v.khach_tra, 0)::numeric AS khach_tra, COALESCE(v.hoan_kho_don, 0)::numeric AS hoan_kho_don, COALESCE(v.kiem_kho_tang, 0)::numeric AS kiem_kho_tang,
+      COALESCE(v.ban_quay, 0)::numeric AS ban_quay, COALESCE(v.don_online, 0)::numeric AS don_online, COALESCE(v.huy_hang, 0)::numeric AS huy_hang, COALESCE(v.tra_ncc, 0)::numeric AS tra_ncc, COALESCE(v.kiem_kho_giam, 0)::numeric AS kiem_kho_giam
       FROM products p LEFT JOIN categories c ON c.id = p.category_id LEFT JOIN avgc a ON a.product_id = p.id LEFT JOIN mv v ON v.product_id = p.id) r
     WHERE r.dang_ban = 1 OR r.ton_dau <> 0 OR r.nhap <> 0 OR r.xuat <> 0 OR r.ton_cuoi <> 0`;
   return { text, args: [] };

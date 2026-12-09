@@ -83,7 +83,7 @@ const open = safe(async id => {
 
     <h2 style="margin-top:18px">Trả hàng nhà cung cấp</h2>
     <div style="overflow-x:auto"><table><thead><tr><th>Ngày</th><th>Đơn nhập</th><th>Hàng trả</th><th class="num">Giá trị</th><th class="num">NCC hoàn tiền</th></tr></thead><tbody>
-      ${s.returns.map(r => `<tr><td>${time(r.created_at)}</td><td>${esc(r.stock_in_code || '')}</td><td>${JSON.parse(r.items).map(i => `${esc(i.name)} ×${i.qty}`).join(', ')}
+      ${s.returns.map(r => `<tr><td>${time(r.created_at)}</td><td>${esc(r.stock_in_code || '')}</td><td>${JSON.parse(r.items).map(i => `${esc(i.name)} ×${qtyf(i.qty)}`).join(', ')}
         ${r.note ? `<div class="muted">${esc(r.note)}</div>` : ''}</td><td class="num">${vnd(r.value)}</td><td class="num">${vnd(r.refund)}</td></tr>`).join('')
         || '<tr><td colspan="5" class="empty">Chưa có lần trả hàng nào</td></tr>'}
     </tbody></table></div>

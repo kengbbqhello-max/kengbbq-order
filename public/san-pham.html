@@ -45,7 +45,7 @@
     </div>
     <div class="row">
       <div><label for="unit">Đơn vị</label><input id="unit" value="cái" maxlength="20"></div>
-      <div><label for="min">Tồn tối thiểu (min) *</label><input id="min" type="number" min="0" required placeholder="VD: 10"></div>
+      <div><label for="min">Tồn tối thiểu (min) *</label><input id="min" type="number" min="0" step="0.001" required placeholder="VD: 10"></div>
       <div><label><input type="checkbox" id="active" style="width:auto" checked> Đang bán</label></div>
     </div>
     <p style="background:var(--brown-50);border-radius:14px;padding:12px 14px"><label style="display:flex;gap:8px;align-items:center;color:var(--text);font-size:.95rem;margin:0">
@@ -103,7 +103,7 @@ const load = safe(async () => {
     return head + `<tr class="${p.stock <= p.low_stock && p.active ? 'low' : ''}" style="${p.active ? '' : 'opacity:.5'}"><td>${esc(p.sku)}</td><td>${esc(p.barcode || '')}</td>
     <td>${esc(p.name)} <span class="muted">/ ${esc(p.unit)}</span>${p.active ? '' : ' <span class="badge">Ngừng bán</span>'}${p.market_price ? ' <span class="badge warn" title="Giá theo thời giá">Thời giá</span>' : ''}</td>
     <td class="num">${p.market_price ? '<span class="muted">~</span> ' : ''}${vnd(p.price)}</td>${canEdit ? `<td class="num">${p.market_price ? '<span class="muted">~</span> ' : ''}${vnd(p.cost)}</td>` : ''}
-    <td class="num ${p.stock <= p.low_stock ? 'minus' : ''}">${p.stock === 0 ? '<span class="badge bad">Hết hàng</span>' : p.stock <= p.low_stock ? '⚠ ' + p.stock : p.stock}</td><td class="num muted">${p.low_stock}</td>
+    <td class="num ${p.stock <= p.low_stock ? 'minus' : ''}">${p.stock === 0 ? '<span class="badge bad">Hết hàng</span>' : p.stock <= p.low_stock ? '⚠ ' + qtyf(p.stock) : qtyf(p.stock)}</td><td class="num muted">${qtyf(p.low_stock)}</td>
     <td style="white-space:nowrap">${canMove ? `<span class="mv"><button class="sm" data-mv="-1" data-id="${p.id}" aria-label="Đưa ${esc(p.name)} lên" ${i ? '' : 'disabled'}>▲</button><button class="sm" data-mv="1" data-id="${p.id}" aria-label="Đưa ${esc(p.name)} xuống" ${i < g.length - 1 ? '' : 'disabled'}>▼</button></span> ` : ''}
       ${canEdit ? `<button class="sm" data-edit="${p.id}">Sửa</button> <a class="sm" href="/in-tem.html?sku=${encodeURIComponent(p.sku)}">In tem</a>` : ''}</td></tr>`;
   }).join('');

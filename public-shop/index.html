@@ -85,9 +85,10 @@ const ICONS = [[/uong|bia|ngot|suoi|nuoc tra|tra sua|soda/, '🥤'], [/hai san|t
   [/rau|nam|cu|trai cay|hoa qua/, '🥬'], [/lau|sot|gia vi|cham|nuoc mam|tuong/, '🥫'], [/kho|mi|bun|banh|gao/, '🍜'], [/da|than|cui/, '🧊']];
 const iconOf = name => ICONS.find(([re]) => re.test(norm(name)))?.[1] || '📦';
 
-const qtyTotal = () => [...cart.values()].reduce((a, b) => a + b, 0);
-const total = () => [...cart].reduce((s, [id, q]) => s + (products.find(p => p.id === id)?.price || 0) * q, 0);
-const setQty = (id, q) => { q = Math.min(9999, Math.max(0, Math.floor(Number(q) || 0))); q ? cart.set(id, q) : cart.delete(id); render(); };
+const qtyTotal = () => Math.round([...cart.values()].reduce((a, b) => a + b, 0) * 1000) / 1000;
+const total = () => [...cart].reduce((s, [id, q]) => s + Math.round((products.find(p => p.id === id)?.price || 0) * q), 0);
+const setQty = (id, q) => { q = Math.min(9999, numq(q)); // kg lẻ: tối đa 3 chữ số sau dấu phẩy
+  q ? cart.set(id, q) : cart.delete(id); render(); };
 
 // ---------- màn hình: shop (chọn hàng) · cart (giỏ hàng) · profile (tài khoản) ----------
 function show(view) {
@@ -98,7 +99,7 @@ function show(view) {
 addEventListener('hashchange', () => show(location.hash.slice(1) || 'shop'));
 
 const stepper = (p, q) => `<div class="step"><button type="button" data-d="-1" data-id="${p.id}" aria-label="Bớt ${esc(p.name)}">−</button>
-  <input inputmode="numeric" data-q="${p.id}" value="${q || ''}" placeholder="0" aria-label="Số lượng ${esc(p.name)}">
+  <input inputmode="decimal" data-q="${p.id}" value="${q || ''}" placeholder="0" aria-label="Số lượng ${esc(p.name)}">
   <button type="button" class="plus" data-d="1" data-id="${p.id}" aria-label="Thêm ${esc(p.name)}">+</button></div>`;
 
 function render() {
@@ -133,10 +134,10 @@ function render() {
 
   // Giỏ hàng
   const n = qtyTotal();
-  $('#cartN').textContent = n; $('#cartN').hidden = !n;
+  $('#cartN').textContent = qtyf(n); $('#cartN').hidden = !n;
   $('#cartItems').innerHTML = [...cart].map(([id, qty]) => { const p = products.find(x => x.id === id);
     return `<div class="ci"><div class="art" aria-hidden="true">${iconOf(catOf(p))}</div><div><div class="nm">${esc(p.name)}</div>
-      <div class="muted">${p.market_price ? '~' : ''}${vnd(p.price)} / ${esc(p.unit)}</div>${p.market_price ? '<div class="tg">Giá tham khảo · chốt theo thời giá khi kho xác nhận</div>' : ''}<div class="ln">${stepper(p, qty)}<b>${vnd(p.price * qty)}</b></div></div></div>`; }).join('')
+      <div class="muted">${p.market_price ? '~' : ''}${vnd(p.price)} / ${esc(p.unit)}</div>${p.market_price ? '<div class="tg">Giá tham khảo · chốt theo thời giá khi kho xác nhận</div>' : ''}<div class="ln">${stepper(p, qty)}<b>${vnd(Math.round(p.price * qty))}</b></div></div></div>`; }).join('')
     || '<div class="empty-cart"><i aria-hidden="true">🛒</i>Giỏ hàng đang trống<br><a href="/#shop">Chọn hàng ngay →</a></div>';
   $('#cartFoot').hidden = !n;
   $('#tgNote').hidden = ![...cart.keys()].some(id => products.find(x => x.id === id)?.market_price);

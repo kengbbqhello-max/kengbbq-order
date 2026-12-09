@@ -9,6 +9,14 @@ export function int(v, name, min = 0, max = 1e12) {
   if (!Number.isInteger(n) || n < min || n > max) throw new HttpError(400, `${name} không hợp lệ`);
   return n;
 }
+// Số lượng hàng: cho phép lẻ tới 3 chữ số thập phân (kg lẻ). Trả về đã làm tròn 3 chữ số để không dính sai số số thực.
+export const r3 = n => Math.round(n * 1000) / 1000;
+export function dec(v, name, min = 0.001, max = 1e9) {
+  const n = Number(v);
+  if (v === '' || v === null || v === undefined || !Number.isFinite(n) || n < min || n > max) throw new HttpError(400, `${name} không hợp lệ`);
+  if (Math.abs(n * 1000 - Math.round(n * 1000)) > 1e-6) throw new HttpError(400, `${name} chỉ được tối đa 3 chữ số sau dấu phẩy`);
+  return r3(n);
+}
 export function str(v, name, { max = 200, required = false } = {}) {
   const s = (v ?? '').toString().trim();
   if (required && !s) throw new HttpError(400, `Vui lòng nhập ${name}`);

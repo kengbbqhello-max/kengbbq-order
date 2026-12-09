@@ -62,7 +62,7 @@ test('báo cáo trình bày sẵn: tiêu đề gộp ô, màu, dòng tổng cộ
   assert.deepEqual(ws['!merges'].map(m => XLSX.utils.encode_range(m)).sort(), ['A1:D1', 'A4:D4']);
   assert.equal(ws.A2.v, 1); assert.equal(ws.A3.v, 2, 'STT tự đánh số'); assert.equal(ws.B2.v, 'BCH'); assert.equal(ws.E2.v, 153.7); assert.equal(ws.G2.v, 3377556);
   assert.equal(ws.A4.v, 'TỔNG CỘNG'); assert.equal(ws.E4.v, 185.5); assert.equal(ws.G4.v, 4218999);
-  assert.match(ws.E2.w, /153[.,]70/, 'số thập phân hiện 2 chữ số'); assert.match(ws.G2.w, /3,377,556\s?đ/, 'tiền có đơn vị đ');
+  assert.ok(Buffer.from(bytes).toString('latin1').includes('#,##0.00#'), 'số lượng lẻ dùng định dạng 2-3 chữ số thập phân'); assert.match(ws.G2.w, /3,377,556\s?đ/, 'tiền có đơn vị đ');
   const n = XLSX.utils.sheet_to_json(wb.Sheets.Giai_thich, { header: 1 }); assert.equal(n[1][1], 'SL tồn = tồn đầu + nhập − xuất');
   // số nguyên thì không hiện thập phân
   const w2 = XLSX.read(buildReportXlsx({ sheetName: 'X', title: 'T', columns, rows: [{ sku: 'A', ten: 'a', dv: 'kg', nhap: 5, xuat: 2, tien: 10 }], totals: null }), { type: 'array' });

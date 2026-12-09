@@ -127,7 +127,7 @@ const load = safe(async () => {
     || '<tr><td colspan="5" class="empty">Không có hàng bị hủy</td></tr>';
   $('#varSum').textContent = d.variances.length ? `· thiếu ${vnd(d.variance_short)}` : '';
   $('#var').innerHTML = d.variances.map(m => `<tr><td>${dm2(m.created_at)}</td><td>${esc(m.name)}<div class="muted">${esc(m.note)}</div></td>
-    <td class="num">${m.theory}</td><td class="num">${m.actual}</td><td class="num ${m.delta < 0 ? 'minus' : 'plus'}">${m.delta > 0 ? '+' : ''}${m.delta}</td>
+    <td class="num">${m.theory}</td><td class="num">${m.actual}</td><td class="num ${m.delta < 0 ? 'minus' : 'plus'}">${m.delta > 0 ? '+' : ''}${qtyf(m.delta)}</td>
     <td class="num">${vnd(m.value)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Không có chênh lệch kiểm kê</td></tr>';
 
   $('#recSum').textContent = d.receivable ? '· ' + vnd(d.receivable) : '';
@@ -138,7 +138,7 @@ const load = safe(async () => {
     <td class="num minus">${vnd(s.debt)}</td></tr>`).join('') || '<tr><td colspan="2" class="empty">Không nợ nhà cung cấp nào</td></tr>';
   drawCharts(d);
   $('#top').innerHTML = d.top.map(t => `<tr><td>${esc(t.name)}</td><td class="num">${t.qty}</td><td class="num">${vnd(t.revenue)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">Chưa có dữ liệu</td></tr>';
-  $('#low').innerHTML = d.low_stock.map(p => `<tr><td>${esc(p.name)}<div class="muted">${esc(p.sku)}</div></td><td class="num ${p.stock ? '' : 'minus'}">${p.stock === 0 ? '⚠ Hết hàng' : p.stock + ' ' + esc(p.unit)}</td><td class="num">${p.low_stock}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">Không có sản phẩm nào sắp hết</td></tr>';
+  $('#low').innerHTML = d.low_stock.map(p => `<tr><td>${esc(p.name)}<div class="muted">${esc(p.sku)}</div></td><td class="num ${p.stock ? '' : 'minus'}">${p.stock === 0 ? '⚠ Hết hàng' : p.stock + ' ' + esc(p.unit)}</td><td class="num">${qtyf(p.low_stock)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">Không có sản phẩm nào sắp hết</td></tr>';
   $('#online').innerHTML = ['cho_xac_nhan', 'da_xac_nhan', 'dang_giao', 'da_giao', 'da_huy'].map(s =>
     `<div class="tile">${badge(s)}<div class="big">${d.online.find(x => x.status === s)?.n || 0}</div></div>`).join('');
 });
@@ -254,7 +254,7 @@ function drawCharts(d) {
   columnChart($('#profitChart'), days, days.map(r => r.profit), COL.s3);
   hbars($('#topBars'), d.top.map(t => ({ name: t.name, value: Number(t.revenue), text: `${short(Number(t.revenue))} · ${t.qty}` })), 0);
   hbars($('#catBars'), (d.stock_by_cat || []).filter(c => Number(c.value) > 0).map(c => ({ name: c.name, value: Number(c.value), text: short(Number(c.value)), color: COL.s4 })), 0, 'Chưa có hàng tồn');
-  hbars($('#lowBars'), d.low_stock.slice(0, 8).map(p => ({ name: p.name, value: p.stock, text: `${p.stock} / ${p.low_stock} ${p.unit}`, color: p.stock ? COL.s4 : '#b4372b' })),
+  hbars($('#lowBars'), d.low_stock.slice(0, 8).map(p => ({ name: p.name, value: p.stock, text: `${qtyf(p.stock)} / ${qtyf(p.low_stock)} ${p.unit}`, color: p.stock ? COL.s4 : '#b4372b' })),
     Math.max(...d.low_stock.slice(0, 8).map(p => p.low_stock), 1), 'Không có sản phẩm nào sắp hết');
   hbars($('#debtBars'), [{ name: 'Khách nợ (phải thu)', value: d.receivable, text: vnd(d.receivable), color: COL.s2 }, { name: 'Nợ NCC (phải trả)', value: d.payable, text: vnd(d.payable), color: '#b4372b' }], Math.max(d.receivable, d.payable, 1));
 }

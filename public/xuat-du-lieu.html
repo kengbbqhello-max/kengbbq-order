@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Xuất dữ liệu · TỔNG KHO</title>
+<title>Nhập xuất dữ liệu · TỔNG KHO</title>
 <link rel="icon" href="/logo.png">
 <link rel="stylesheet" href="/style.css">
 <style>
@@ -12,11 +12,14 @@
   .presets button { margin: 2px 4px 2px 0; }
   #prog { font-weight: 600; min-height: 1.4em; }
   progress { width: 100%; height: 10px; }
+  .dtabs { display: flex; gap: 8px; margin: -6px 0 16px; flex-wrap: wrap; } .dtabs a { padding: 9px 18px; border-radius: 99px; border: 1px solid #d8c7b3; background: #fbf6ef; color: #5b3a29; font-weight: 600; text-decoration: none; }
+  .dtabs a.on { background: #5b3a29; color: #fff; border-color: #5b3a29; }
 </style>
 </head>
 <body>
 <main>
-  <div class="page-head"><h1>Xuất dữ liệu</h1></div>
+  <div class="page-head"><h1>Nhập xuất dữ liệu</h1></div>
+  <nav class="dtabs" id="dtabs"><a href="/xuat-du-lieu.html" class="on" data-admin>📤 Xuất dữ liệu</a><a href="/nhap-file.html" class="">📥 Nhập sản phẩm từ file</a></nav>
 
   <section class="card">
     <h2>1. Chọn khoảng thời gian</h2>

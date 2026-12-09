@@ -71,24 +71,24 @@ if (params.get('supplier')) $('#supplierId').value = params.get('supplier');
 const lines = new Map(); // product_id -> { p, qty, cost }
 const num = v => Math.max(0, Math.floor(Number(v) || 0));
 function totals() {
-  const goods = [...lines.values()].reduce((s, l) => s + l.qty * (Number(l.cost) || 0), 0), ship = num($('#shipFee').value);
+  const goods = [...lines.values()].reduce((s, l) => s + Math.round(l.qty * (Number(l.cost) || 0)), 0), ship = num($('#shipFee').value);
   $('#goods').textContent = vnd(goods); $('#ship').textContent = vnd(ship); $('#total').textContent = vnd(goods + ship);
 }
 function render() {
   $('#inLines').innerHTML = [...lines.values()].map(l => `<tr><td>${esc(l.p.name)}<div class="muted">${esc(l.p.sku)}${l.p.market_price ? ' · <span class="badge warn">Thời giá</span>' : ''}</div></td>
     <td class="num">${l.p.stock} ${esc(l.p.unit)}</td>
-    <td class="num"><input class="qty-in" type="number" min="1" max="1000000" value="${l.qty}" data-qty="${l.p.id}" aria-label="Số lượng nhập ${esc(l.p.name)}"></td>
+    <td class="num"><input class="qty-in" type="number" min="0.001" step="0.001" max="1000000" value="${l.qty}" data-qty="${l.p.id}" aria-label="Số lượng nhập ${esc(l.p.name)}"></td>
     <td class="num"><input class="cost-in ${l.p.market_price ? 'mk' : ''}" type="number" min="0" step="1" value="${l.cost}" data-cost="${l.p.id}" aria-label="Giá nhập ${esc(l.p.name)}"
       ${l.p.market_price ? `placeholder="Nhập giá" title="Giá gần nhất: ${vnd(l.p.cost)}"` : ''}></td>
-    <td class="num" data-line="${l.p.id}">${vnd(l.qty * (Number(l.cost) || 0))}</td>
+    <td class="num" data-line="${l.p.id}">${vnd(Math.round(l.qty * (Number(l.cost) || 0)))}</td>
     <td><button type="button" class="sm danger" data-del="${l.p.id}" aria-label="Bỏ dòng">✕</button></td></tr>`).join('')
     || '<tr><td colspan="6" class="empty">Quét hoặc tìm sản phẩm để thêm vào đơn nhập</td></tr>';
   totals();
 }
 function addLine(p) {
   const l = lines.get(p.id) || { p, qty: 0, cost: p.market_price ? '' : p.cost }; // thời giá: bắt buộc nhập giá lúc nhập
-  l.qty++; lines.set(p.id, l); render();
-  const msg = `+1 ${p.name} (đang nhập ${l.qty})`;
+  l.qty = Math.round((l.qty + 1) * 1000) / 1000; lines.set(p.id, l); render();
+  const msg = `+1 ${p.name} (đang nhập ${qtyf(l.qty)})`;
   toast(msg);
   return msg; // hiện trên màn quét liên tục
 }
@@ -97,8 +97,8 @@ addProductScan($('#inScan'), addLine); // camera giữ mở, quét liên tục
 
 $('#inLines').oninput = e => {
   const d = e.target.dataset, l = lines.get(Number(d.qty || d.cost)); if (!l) return;
-  if (d.qty) l.qty = Math.max(1, num(e.target.value)); else l.cost = e.target.value === '' ? '' : num(e.target.value);
-  $(`[data-line="${l.p.id}"]`).textContent = vnd(l.qty * (Number(l.cost) || 0)); totals();
+  if (d.qty) l.qty = Math.max(0.001, numq(e.target.value)); else l.cost = e.target.value === '' ? '' : num(e.target.value);
+  $(`[data-line="${l.p.id}"]`).textContent = vnd(Math.round(l.qty * (Number(l.cost) || 0))); totals();
 };
 $('#inLines').onclick = e => { if (e.target.dataset.del) { lines.delete(Number(e.target.dataset.del)); render(); } };
 $('#shipFee').oninput = totals;
@@ -119,7 +119,7 @@ $('#inForm').onsubmit = safe(async e => {
     lines.clear(); render(); $('#inNote').value = ''; $('#shipFee').value = 0; totals();
     toast(`Đã lưu đơn nhập ${r.code}, tổng ${vnd(r.total)}`); loadRecent(); refreshAlerts();
     $('#inResult').innerHTML = `<p><b>Đơn ${esc(r.code)}</b> · ${payBadge(r.total, r.paid)} · lô vừa nhập:</p>` + r.lots.map(l => { const p = items.find(x => x.p.id === l.product_id)?.p;
-      return `<p>${esc(p?.name)} · <code>${esc(l.lot_sku)}</code> · +${l.qty} <a class="btn sm" href="/in-tem.html?lot=${encodeURIComponent(l.lot_sku)}&n=${l.qty}">In ${l.qty} tem</a></p>`; }).join('');
+      return `<p>${esc(p?.name)} · <code>${esc(l.lot_sku)}</code> · +${qtyf(l.qty)} <a class="btn sm" href="/in-tem.html?lot=${encodeURIComponent(l.lot_sku)}&n=${Math.ceil(l.qty)}">In ${Math.ceil(l.qty)} tem</a></p>`; }).join('');
   } finally { $('#save').disabled = false; }
 });
 
@@ -137,14 +137,14 @@ const open = safe(async id => {
   $('#detail').innerHTML = `<h2>Đơn nhập ${esc(s.code || '#' + s.id)} ${s.total ? payBadge(s.total, s.paid) : ''}</h2>
     <p class="muted">${time(s.created_at)} · ${esc(s.user_name || '')}${s.supplier ? ` · NCC: <b>${esc(s.supplier)}</b>` : ''}${s.note ? `<br>${esc(s.note)}` : ''}</p>
     <div style="overflow-x:auto"><table><thead><tr><th>Sản phẩm</th><th>Lô</th><th class="num">SL</th><th class="num">Giá nhập</th><th class="num">Thành tiền</th><th class="num">SL trả NCC</th></tr></thead><tbody>
-      ${s.items.map((i, n) => `<tr><td>${esc(i.name)}<div class="muted">${esc(i.sku)}</div></td><td><code>${esc(i.lot_sku || '')}</code></td><td class="num">${i.qty}</td>
-        <td class="num">${vnd(i.cost)}</td><td class="num">${vnd(i.cost * i.qty)}</td>
-        <td class="num"><input class="qty-in" type="number" min="0" max="${i.qty}" value="0" data-ret="${n}" aria-label="Số lượng trả ${esc(i.name)}" ${i.qty ? '' : 'disabled'}></td></tr>`).join('')}
+      ${s.items.map((i, n) => `<tr><td>${esc(i.name)}<div class="muted">${esc(i.sku)}</div></td><td><code>${esc(i.lot_sku || '')}</code></td><td class="num">${qtyf(i.qty)}</td>
+        <td class="num">${vnd(i.cost)}</td><td class="num">${vnd(Math.round(i.cost * i.qty))}</td>
+        <td class="num"><input class="qty-in" type="number" min="0" step="0.001" max="${i.qty}" value="0" data-ret="${n}" aria-label="Số lượng trả ${esc(i.name)}" ${i.qty ? '' : 'disabled'}></td></tr>`).join('')}
     </tbody><tfoot>
       <tr><td colspan="4">Tiền hàng</td><td class="num">${vnd(s.goods_total)}</td><td></td></tr>
       <tr><td colspan="4">Phí ship</td><td class="num">${vnd(s.ship_fee)}</td><td></td></tr>
       <tr><th colspan="4">Tổng · đã trả ${vnd(s.paid)}</th><th class="num">${vnd(s.total)}</th><th></th></tr></tfoot></table></div>
-    ${s.returns.length ? `<p class="muted">Đã trả NCC: ${s.returns.map(r => `${time(r.created_at)} · ${JSON.parse(r.items).map(i => `${esc(i.name)} ×${i.qty}`).join(', ')} · ${vnd(r.value)}${r.refund ? ` (NCC hoàn ${vnd(r.refund)})` : ''}`).join('<br>')}</p>` : ''}
+    ${s.returns.length ? `<p class="muted">Đã trả NCC: ${s.returns.map(r => `${time(r.created_at)} · ${JSON.parse(r.items).map(i => `${esc(i.name)} ×${qtyf(i.qty)}`).join(', ')} · ${vnd(r.value)}${r.refund ? ` (NCC hoàn ${vnd(r.refund)})` : ''}`).join('<br>')}</p>` : ''}
     <div class="row" style="margin-top:12px">
       ${debt ? `<div><label for="payAmt">Trả tiền NCC (còn nợ ${vnd(debt)})</label><input id="payAmt" type="number" min="1" max="${debt}" value="${debt}"></div>
         <div style="flex:0 0 auto"><button class="primary" id="payBtn">Thanh toán</button></div>` : ''}
@@ -158,7 +158,7 @@ $('#detail').addEventListener('click', safe(async e => {
     await api(`/api/stock-ins/${cur.id}/pay`, { method: 'POST', body: { amount: num($('#payAmt').value) } });
     toast('Đã ghi nhận thanh toán');
   } else if (e.target.id === 'retBtn') {
-    const items = [...document.querySelectorAll('[data-ret]')].map(el => ({ product_id: cur.items[el.dataset.ret].product_id, qty: num(el.value) })).filter(i => i.qty);
+    const items = [...document.querySelectorAll('[data-ret]')].map(el => ({ product_id: cur.items[el.dataset.ret].product_id, qty: numq(el.value) })).filter(i => i.qty);
     if (!items.length) return toast('Nhập số lượng trả ở cột "SL trả NCC"', true);
     if (!confirm('Trả hàng cho NCC? Kho sẽ bị trừ và tiền đơn nhập giảm tương ứng.')) return;
     await api(`/api/stock-ins/${cur.id}/return`, { method: 'POST', body: { items, note: $('#retNote').value } });
