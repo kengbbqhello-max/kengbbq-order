@@ -13,7 +13,8 @@
     "test": "node --test test/",
     "test:cloud": "node --test test/cloud.test.js",
     "build:admin": "node build.mjs admin",
-    "build:shop": "node build.mjs shop"
+    "build:shop": "node build.mjs shop",
+    "demo": "node demo.mjs"
   },
   "dependencies": {
     "@zxing/library": "^0.23.0",
