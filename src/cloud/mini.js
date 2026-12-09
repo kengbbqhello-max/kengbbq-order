@@ -68,5 +68,5 @@ export function errorResponse(err) {
   if (err instanceof HttpError) return Response.json({ error: err.message }, { status: err.status });
   if (err?.code === '23514' && /stock/.test(err.constraint_name || err.constraint || err.message || '')) return Response.json({ error: 'Không đủ hàng trong kho' }, { status: 409 });
   console.error(err);
-  return Response.json({ error: 'Lỗi hệ thống, vui lòng thử lại' }, { status: 500 });
+  return Response.json({ error: 'Lỗi hệ thống, vui lòng thử lại', code: String(err?.code ?? err?.name ?? '').slice(0, 40) }, { status: 500 }); // code: mã lỗi kỹ thuật, không lộ nội dung
 }
