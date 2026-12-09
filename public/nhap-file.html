@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cập nhật sản phẩm bằng file · TỔNG KHO</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .steps li { margin: 6px 0; } .drop { border: 2px dashed #c9ad8f; border-radius: 14px; padding: 22px; text-align: center; background: #fbf6ef; }
+  .drop.over { background: #f3e7d6; } textarea.paste { width: 100%; min-height: 110px; font-family: monospace; }
+  .pv { border-collapse: collapse; width: 100%; font-size: .92rem; } .pv th, .pv td { border-bottom: 1px solid #eadfd2; padding: 6px 9px; text-align: left; vertical-align: top; }
+  .pv th { background: #5b3a29; color: #fff; position: sticky; top: 0; }
+  .act { display: inline-block; padding: 2px 10px; border-radius: 99px; font-size: .78rem; font-weight: 700; white-space: nowrap; }
+  .act.them { background: #e3f3e6; color: #2f7a3e; } .act.sua { background: #fcf4e4; color: #a86a12; } .act.khong_doi { background: #eee; color: #777; } .act.loi { background: #fcf1ee; color: #b5391f; }
+  .errbox { border: 2px solid #d9644a; background: #fcf1ee; border-radius: 12px; padding: 12px 16px; margin: 10px 0; } .errbox ul { margin: 8px 0; max-height: 220px; overflow: auto; } .errbox b { color: #b5391f; }
+  .sum span { margin-right: 14px; font-weight: 700; } .scroll { max-height: 60vh; overflow: auto; }
+  .tpl button { margin: 3px 6px 3px 0; }
+</style>
+</head>
+<body>
+<main>
+  <div class="page-head"><h1>Cập nhật sản phẩm bằng file</h1></div>
+
+  <section class="card">
+    <h2>1. Tải file mẫu</h2>
+    <p class="muted">Mẫu có sẵn đúng cột để web đọc được. Điền hoặc sửa trong Excel hoặc Google Sheet, rồi nhập lại ở bước 2.</p>
+    <div class="tpl">
+      <button class="primary" data-tpl="blank-xlsx">⬇️ Mẫu trống (Excel)</button>
+      <button data-tpl="blank-csv">⬇️ Mẫu trống (CSV)</button>
+      <button class="primary" data-tpl="all-xlsx">⬇️ Danh sách sản phẩm hiện tại (Excel)</button>
+      <button data-tpl="all-csv">⬇️ Danh sách hiện tại (CSV)</button>
+    </div>
+    <p class="muted" id="tplNote"></p>
+    <details><summary><b>Ý nghĩa từng cột và quy tắc</b></summary>
+      <ul>
+        <li><b>Mã (SKU)</b>: bắt buộc, dùng để nhận ra sản phẩm. Mã đã có thì <u>sửa</u> sản phẩm đó, mã chưa có thì <u>thêm mới</u> (khi thêm mới cần Tên và Giá bán).</li>
+        <li><b>Ô để trống = giữ nguyên</b>, nên file chỉ cần có những cột bạn muốn đổi (ví dụ chỉ Mã + Giá bán để cập nhật giá nhanh).</li>
+        <li><b>Phân loại</b>: ghi tên; chưa có thì web tự tạo. <b>Đang bán</b>: Có / Không. <b>Giá</b> ghi số, dấu chấm và chữ đ vẫn đọc được.</li>
+        <li><b>Tồn kho thực tế</b>: nếu điền và khác tồn hiện tại, web ghi một lần điều chỉnh kho (có lưu lịch sử). Để trống nếu không muốn đụng đến tồn kho.</li>
+        <li>Mỗi lần tối đa 1000 dòng. Luôn có bước xem trước, chưa bấm Áp dụng thì chưa có gì thay đổi.</li>
+      </ul>
+    </details>
+  </section>
+
+  <section class="card">
+    <h2>2. Nhập file</h2>
+    <div class="drop" id="drop">
+      <p><b>Kéo thả file vào đây</b> hoặc <button id="pick" type="button">Chọn file .xlsx / .csv</button></p>
+      <input type="file" id="file" accept=".xlsx,.xls,.csv,.tsv,.txt" hidden>
+      <p class="muted">Google Sheet: vào <b>Tệp → Tải xuống → Microsoft Excel (.xlsx)</b> rồi chọn file đó. Hoặc bôi đen vùng dữ liệu trong Google Sheet, copy và dán vào ô bên dưới.</p>
+    </div>
+    <details style="margin-top:8px"><summary><b>Dán trực tiếp từ Google Sheet / Excel</b></summary>
+      <textarea class="paste" id="paste" placeholder="Dòng đầu là tiêu đề cột (Mã, Tên, Giá bán…), các dòng sau là sản phẩm"></textarea>
+      <button id="usePaste" type="button">Xem trước dữ liệu đã dán</button>
+    </details>
+  </section>
+
+  <section class="card" id="pvCard" hidden>
+    <h2>3. Xem trước <span class="muted" id="fname"></span></h2>
+    <p class="sum" id="sum"></p>
+    <div id="errBox" class="errbox" hidden>
+      <b id="errTitle"></b>
+      <ul id="errList"></ul>
+      <button type="button" id="errDl">⬇️ Tải danh sách dòng lỗi (Excel) để sửa rồi nhập lại</button>
+    </div>
+    <div class="scroll"><table class="pv"><thead><tr><th>Dòng</th><th>Mã</th><th>Việc sẽ làm</th><th>Chi tiết</th></tr></thead><tbody id="pv"></tbody></table></div>
+    <div class="row" style="margin-top:10px;align-items:center">
+      <label class="check" style="margin:0"><input type="checkbox" id="onlyErr"> Chỉ hiện dòng lỗi</label><span style="flex:1"></span>
+      <button class="primary" id="apply">✔ Áp dụng</button>
+    </div>
+    <p class="muted">Dòng lỗi sẽ bị bỏ qua, các dòng còn lại vẫn được áp dụng. Sửa file rồi nhập lại để xử lý dòng lỗi.</p>
+  </section>
+</main>
+<script type="module">
+import { $, api, esc, toast, safe, initPage } from '/app.js';
+import { buildXlsx, buildCsv } from '/xlsx-lite.js';
+await initPage();
+
+const COLS = [['sku', 'Mã (SKU)', 'text'], ['name', 'Tên sản phẩm', 'text'], ['unit', 'Đơn vị', 'text'], ['category', 'Phân loại', 'text'], ['price', 'Giá bán', 'money'], ['cost', 'Giá vốn', 'money'],
+  ['low_stock', 'Tồn tối thiểu', 'int'], ['active', 'Đang bán', 'text'], ['barcode', 'Mã vạch', 'text'], ['stock', 'Tồn kho thực tế', 'int']];
+const ALIAS = { sku: ['ma', 'masku', 'sku', 'masp', 'mahang', 'masanpham'], name: ['ten', 'tensanpham', 'tensp', 'tenhang'], unit: ['donvi', 'dvt', 'donvitinh'], category: ['phanloai', 'nhom', 'danhmuc', 'loai'],
+  price: ['giaban', 'gia', 'giabanle'], cost: ['giavon', 'gianhap', 'giagoc'], low_stock: ['tontoithieu', 'toithieu', 'min', 'tonmin'], active: ['dangban', 'trangthai', 'kinhdoanh'],
+  barcode: ['mavach', 'barcode'], stock: ['tonkho', 'tonkhothucte', 'tonthucte', 'tonkhohientai', 'slton', 'soluongton'] };
+const key = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]/g, '');
+const ALIAS_MAP = new Map(Object.entries(ALIAS).flatMap(([k, v]) => v.map(a => [a, k])));
+const dl = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
+const XLSX_T = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+// ---- Tải file mẫu
+const GUIDE = [['HƯỚNG DẪN'], ['Mã (SKU)', 'Bắt buộc. Có rồi thì sửa sản phẩm đó, chưa có thì thêm mới (thêm mới cần Tên và Giá bán).'], ['Ô để trống', 'Giữ nguyên giá trị hiện tại. File chỉ cần có những cột muốn đổi.'], ['Phân loại', 'Ghi tên phân loại; chưa có thì web tự tạo.'],
+  ['Đang bán', 'Có hoặc Không.'], ['Giá bán, Giá vốn', 'Ghi số (VND). Dấu chấm và chữ đ vẫn đọc được.'], ['Tồn kho thực tế', 'Nếu điền và khác tồn hiện tại, web ghi một lần điều chỉnh kho. Để trống nếu không muốn đụng đến tồn kho.'], ['Không đổi tên tab / dòng tiêu đề', 'Web nhận cột theo tên tiêu đề ở dòng đầu của tab đầu tiên.']];
+const SAMPLE = [['VD001', 'Ba chỉ bò Mỹ', 'kg', 'Bò', 320000, 250000, 5, 'Có', '', 20], ['VD002', 'Rau muống', 'bó', 'Rau củ', 10000, 6000, 10, 'Có', '', '']];
+const yn = v => (v ? 'Có' : 'Không');
+document.querySelector('.tpl').onclick = safe(async e => {
+  const t = e.target.dataset.tpl; if (!t) return;
+  const [kind, fmt] = t.split('-'); let rows = SAMPLE;
+  if (kind === 'all') {
+    const [list, cats] = await Promise.all([api('/api/products?all=1'), api('/api/categories')]), cname = new Map(cats.map(c => [c.id, c.name]));
+    $('#tplNote').textContent = list.length >= 500 ? 'Lưu ý: danh sách hiện chỉ lấy tối đa 500 sản phẩm đầu. Nếu cửa hàng có nhiều hơn, hãy tải theo từng phân loại ở trang Sản phẩm.' : '';
+    rows = list.map(p => [p.sku, p.name, p.unit, cname.get(p.category_id) ?? '', p.price, p.cost, p.low_stock, yn(p.active), p.barcode ?? '', p.stock]);
+  }
+  const cols = COLS.map(([key, label, type]) => ({ key, label, type }));
+  const stamp = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+  if (fmt === 'csv') dl(new Blob([buildCsv(cols, cols.map(c => c.label), rows)], { type: 'text/csv;charset=utf-8' }), `keng-bbq_san-pham_${kind === 'all' ? stamp : 'mau'}.csv`);
+  else dl(new Blob([buildXlsx([{ name: 'San_pham', columns: cols, header: cols.map(c => c.label), rows }, { name: 'Huong_dan', columns: [{ key: 'a', label: '', type: 'text' }, { key: 'b', label: '', type: 'text' }], header: ['', ''], rows: GUIDE.map(r => [r[0], r[1] ?? '']) }])], { type: XLSX_T }), `keng-bbq_san-pham_${kind === 'all' ? stamp : 'mau'}.xlsx`);
+  toast('Đã tải file');
+});
+
+// ---- Đọc file
+let sheetjs; const loadXlsx = () => sheetjs ??= new Promise((ok, no) => { const s = document.createElement('script'); s.src = '/vendor/xlsx.mini.min.js'; s.onload = () => ok(window.XLSX); s.onerror = () => no(new Error('Không tải được bộ đọc Excel')); document.head.append(s); });
+const toRows = grid => { // grid: mảng các dòng (mảng ô) → danh sách đối tượng theo cột đã nhận ra
+  let h = grid.findIndex(r => r.some(c => ALIAS_MAP.get(key(c)) === 'sku'));
+  if (h < 0) throw new Error('Không tìm thấy cột "Mã (SKU)" ở dòng tiêu đề. Hãy dùng file mẫu.');
+  const map = grid[h].map(c => ALIAS_MAP.get(key(c)) ?? null), out = [];
+  grid.slice(h + 1).forEach((r, i) => { const o = { _row: h + 2 + i }; let any = false; map.forEach((k, j) => { if (k && r[j] !== undefined && String(r[j]).trim() !== '') { o[k] = r[j]; if (k === 'sku') any = true; } }); if (any || Object.keys(o).length > 1) out.push(o); });
+  if (!out.length) throw new Error('File không có dòng sản phẩm nào');
+  return out;
+};
+const parseTsv = text => text.replace(/\r/g, '').split('\n').filter(l => l.trim()).map(l => l.split(l.includes('\t') ? '\t' : ','));
+const readFile = async f => {
+  if (/\.(csv|tsv|txt)$/i.test(f.name)) { const t = (await f.text()).replace(/^\uFEFF/, ''); return parseTsv(t.includes('\t') ? t : csvToTsv(t)); }
+  const X = await loadXlsx(), wb = X.read(await f.arrayBuffer(), { type: 'array' });
+  const ws = wb.Sheets[wb.SheetNames.find(n => key(n) === 'sanpham') ?? wb.SheetNames[0]];
+  return X.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' });
+};
+const csvToTsv = t => { // CSV chuẩn (có ngoặc kép) → TSV an toàn để dùng chung bộ tách dòng
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < t.length; i++) { const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true; else if (c === ',') { row.push(cell); cell = ''; } else if (c === '\n') { row.push(cell); rows.push(row); row = []; cell = ''; } else if (c !== '\r') cell += c; }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.map(r => r.map(c => c.replace(/[\t\n]/g, ' ')).join('\t')).join('\n');
+};
+
+// ---- Xem trước và áp dụng
+let rows = [], last = null;
+const ACT = { them: 'Thêm mới', sua: 'Sửa', khong_doi: 'Không đổi', loi: 'Lỗi' };
+const show = () => {
+  if (!last) return; const only = $('#onlyErr').checked, s = last.summary;
+  $('#sum').innerHTML = `<span class="act them">Thêm mới ${s.them}</span><span class="act sua">Sửa ${s.sua}</span><span class="act khong_doi">Không đổi ${s.khong_doi}</span><span class="act loi">Lỗi ${s.loi}</span>`;
+  const bad = last.rows.filter(r => r.action === 'loi');
+  $('#errBox').hidden = !bad.length;
+  $('#errTitle').textContent = last.applied ? `⚠️ ${bad.length} sản phẩm KHÔNG nhập được (đã bỏ qua, chưa vào hệ thống):` : `⚠️ ${bad.length} dòng bị lỗi, sẽ KHÔNG được nhập nếu bấm Áp dụng:`;
+  $('#errList').innerHTML = bad.map(r => `<li>Dòng <b>${r.row}</b> · mã <b>${esc(r.sku || '(trống)')}</b>: ${esc(r.error)}</li>`).join('');
+  $('#pv').innerHTML = last.rows.filter(r => !only || r.action === 'loi').map(r => `<tr><td>${r.row}</td><td><b>${esc(r.sku)}</b></td><td><span class="act ${r.action}">${ACT[r.action]}</span></td><td>${r.action === 'loi' ? esc(r.error) : r.changes.map(esc).join('<br>')}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">Không có dòng nào</td></tr>';
+  $('#apply').disabled = last.applied || s.them + s.sua === 0; $('#apply').textContent = last.applied ? '✔ Đã áp dụng' : `✔ Áp dụng ${s.them + s.sua} thay đổi`;
+};
+const preview = async (grid, name) => {
+  rows = toRows(grid); $('#fname').textContent = name ? `· ${name}` : '';
+  last = await api('/api/products/import', { method: 'POST', body: { rows, apply: false } });
+  $('#pvCard').hidden = false; show(); $('#pvCard').scrollIntoView({ behavior: 'smooth' });
+};
+const handle = safe(async f => { if (f) await preview(await readFile(f), f.name); });
+$('#pick').onclick = () => $('#file').click();
+$('#file').onchange = e => { handle(e.target.files[0]); e.target.value = ''; };
+const drop = $('#drop');
+['dragover', 'dragenter'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => handle(e.dataTransfer.files[0]));
+$('#usePaste').onclick = safe(async () => { const g = parseTsv($('#paste').value); if (!g.length) throw new Error('Chưa có dữ liệu để xem trước'); await preview(g, 'dữ liệu dán'); });
+$('#onlyErr').onchange = show;
+// File lỗi: đúng các cột của mẫu + cột "Lý do lỗi", sửa xong nhập lại được ngay (web bỏ qua cột Lý do lỗi).
+$('#errDl').onclick = safe(async () => {
+  const byRow = new Map(rows.map(r => [r._row, r])), bad = last.rows.filter(r => r.action === 'loi');
+  const cols = [...COLS.map(([key, label, type]) => ({ key, label, type: type === 'money' || type === 'int' ? 'text' : type })), { key: 'err', label: 'Lý do lỗi', type: 'text' }];
+  const data = bad.map(b => [...COLS.map(([k]) => byRow.get(b.row)?.[k] ?? ''), b.error]);
+  dl(new Blob([buildXlsx([{ name: 'San_pham', columns: cols, header: cols.map(c => c.label), rows: data }])], { type: XLSX_T }), 'keng-bbq_san-pham_dong-loi.xlsx');
+  toast(`Đã tải ${bad.length} dòng lỗi`);
+});
+$('#apply').onclick = safe(async () => {
+  const s = last.summary; if (!confirm(`Áp dụng: thêm ${s.them}, sửa ${s.sua} sản phẩm?${s.loi ? `\n${s.loi} dòng lỗi sẽ bị bỏ qua.` : ''}`)) return;
+  $('#apply').disabled = true;
+  last = await api('/api/products/import', { method: 'POST', body: { rows, apply: true } }); show();
+  toast(`Đã áp dụng: thêm ${last.summary.them}, sửa ${last.summary.sua}` + (last.summary.loi ? `. ${last.summary.loi} sản phẩm KHÔNG nhập được, xem danh sách đỏ bên trên` : ''), last.summary.loi > 0);
+});
+</script>
+</body>
+</html>

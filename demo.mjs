@@ -24,11 +24,28 @@ const dataSql = dir && join('data/sao-luu-cloud', dir, '02-du-lieu-thu.sql');
 if (dataSql && existsSync(dataSql)) await pg.exec(readFileSync(dataSql, 'utf8'));
 else await pg.query(`insert into users (username, password_hash, full_name, role) values ('admin', 'x', 'Quản trị viên', 'admin')`);
 await pg.exec(readFileSync('supabase/04-nhat-ky-xoa.sql', 'utf8')); // nhật ký xóa (+ đánh dấu khách chưa có mật khẩu)
+await pg.exec(readFileSync('supabase/06-thu-chi.sql', 'utf8')); // sổ thu chi + sổ tiền
+// Vài phiếu thu chi mẫu để xem trang Thu chi / Dòng tiền / Xuất dữ liệu
+for (const [kind, cat, amount, method, party, note, daysAgo] of [['thu', 'Vốn góp / đầu tư', 20000000, 'chuyen_khoan', 'Chủ quán', 'Vốn ban đầu', 6], ['chi', 'Thuê mặt bằng', 8000000, 'chuyen_khoan', 'Chủ nhà', 'Tiền thuê tháng 12', 5], ['chi', 'Điện nước', 1350000, 'tien_mat', 'EVN', 'Tiền điện tháng 11', 3], ['chi', 'Vận chuyển', 120000, 'tien_mat', 'Bác xe ôm', 'Giao hàng gấp', 1]])
+  await pg.query(`insert into cash_entries (code, entry_at, kind, category_id, category_name, method, amount, counterparty, note, user_id) select 'DEMO' || (select coalesce(max(id), 0) + 1 from cash_entries), now() - ($7 || ' days')::interval, $1, id, name, $3, $4, $5, $6, 1 from cash_categories where name = $2`, [kind, cat, method, amount, party, note, String(daysAgo)]);
+await pg.query(`update cash_entries set code = (case kind when 'thu' then 'PT' else 'PC' end) || lpad(id::text, 6, '0')`);
+await pg.query(`insert into app_settings (key, value) values ('cash_opening', $1::jsonb)`, [JSON.stringify({ as_of: new Date(Date.now() - 7 * 86400e3 + 7 * 3600e3).toISOString().slice(0, 10), tien_mat: 5000000, chuyen_khoan: 0 })]);
+// Doanh thu mẫu 28 ngày qua (quầy + đơn khách đã giao) để biểu đồ dashboard có hình dạng khi xem demo; chỉ nằm trong bộ nhớ.
+for (let d = 27; d >= 1; d--) for (const ch of ['quay', 'online']) {
+  const n = ch === 'quay' ? 1 + (d * 7) % 3 : (d % 3 === 0 ? 1 : 0);
+  for (let k = 0; k < n; k++) {
+    const qty = 2 + ((d * 5 + k * 3) % 9), { rows: [pr] } = await pg.query('select id, name, sku, price, cost from products where active = 1 order by id offset $1 limit 1', [(d + k) % 4]);
+    if (!pr) continue;
+    const price = Number(pr.price) || 120000, cost = Number(pr.cost) || Math.round(price * 0.7), code = 'DM' + ch[0] + d + k;
+    const { rows: [o] } = await pg.query(`insert into orders (code, channel, status, total, paid, customer_name, created_at, updated_at) values ($1, $2, 'hoan_thanh', $3, $3, 'Mẫu demo', now() - ($4 || ' days')::interval, now() - ($4 || ' days')::interval) returning id`, [code, ch, price * qty, String(d)]);
+    await pg.query('insert into order_items (order_id, product_id, name, sku, price, cost, qty, ordered_qty) values ($1, $2, $3, $4, $5, $6, $7, $7)', [o.id, pr.id, pr.name, pr.sku, price, cost, qty]);
+  }
+}
 await pg.query(`update users set password_hash = extensions.crypt($1, extensions.gen_salt('bf', 4)) where username <> 'kengquan10'`, [PW]); // mọi tài khoản demo cùng 1 mật khẩu (trừ kengquan10)
 await pg.query(`update users set password_hash = '!' where username = 'kengquan10'`); // để thấy trạng thái "chưa có mật khẩu" khi thử
 const db = wrapPglite(pg), cache = new Map();
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.woff2': 'font/woff2' };
 const serveFile = candidates => {
   const f = candidates.find(c => existsSync(c) && !readdirSafe(c));
   return f ? new Response(readFileSync(f), { headers: { 'content-type': TYPES[extname(f)] || 'application/octet-stream' } }) : new Response('Not found', { status: 404 });

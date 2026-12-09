@@ -26,7 +26,7 @@ export function createShopApp(db) {
   app.get(['/', '/index.html', '/don.html'], (req, res, next) => (req.user ? next() : res.redirect('/dang-nhap.html')));
   app.get('/dang-nhap.html', (req, res, next) => (req.user ? res.redirect('/') : next()));
   app.use(express.static(join(here, 'public-shop')));
-  for (const f of ['style.css', 'app.js', 'logo.png']) app.get('/' + f, (req, res) => res.sendFile(join(here, 'public', f)));
+  for (const f of ['style.css', 'app.js', 'icons.js', 'scanner.js', 'logo.png']) app.get('/' + f, (req, res) => res.sendFile(join(here, 'public', f)));
 
   app.get('/api/public/shop', (req, res) => res.json({ name: SHOP_NAME, phone: process.env.STORE_PHONE || '' }));
 

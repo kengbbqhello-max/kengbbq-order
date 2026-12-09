@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xuất dữ liệu · TỔNG KHO</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .ds { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid var(--line, #ece2d8); }
+  .ds:last-child { border-bottom: none; } .ds input[type=checkbox] { width: 18px; height: 18px; margin-top: 3px; flex: none; }
+  .ds .t { flex: 1; } .ds .t b { display: block; } .ds .btn1 { flex: none; }
+  .presets button { margin: 2px 4px 2px 0; }
+  #prog { font-weight: 600; min-height: 1.4em; }
+  progress { width: 100%; height: 10px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="page-head"><h1>Xuất dữ liệu</h1></div>
+
+  <section class="card">
+    <h2>1. Chọn khoảng thời gian</h2>
+    <div class="row" style="align-items:flex-end">
+      <div><label for="from">Từ ngày</label><input id="from" type="date"></div>
+      <div><label for="to">Đến ngày</label><input id="to" type="date"></div>
+      <div class="presets" style="flex:3"><label>Chọn nhanh</label>
+        <button type="button" data-p="month">Tháng này</button><button type="button" data-p="lastmonth">Tháng trước</button><button type="button" data-p="30">30 ngày qua</button><button type="button" data-p="year">Năm nay</button><button type="button" data-p="all">Tất cả</button></div>
+    </div>
+    <p class="muted" style="margin-bottom:0">Khoảng ngày áp dụng cho các hạng mục có đánh dấu <span class="badge">theo ngày</span>. Danh mục (sản phẩm, khách hàng, nhà cung cấp) và công nợ / tồn kho hiện tại luôn xuất đầy đủ, theo tình trạng lúc xuất.</p>
+  </section>
+
+  <section class="card">
+    <div class="page-head" style="margin-bottom:6px"><h2 style="margin:0">2. Chọn hạng mục</h2><span><button type="button" class="sm" id="all">Chọn tất cả</button> <button type="button" class="sm" id="none">Bỏ chọn</button></span></div>
+    <div id="list"><p class="muted">Đang tải…</p></div>
+  </section>
+
+  <section class="card">
+    <h2>3. Tải về</h2>
+    <div class="row" style="align-items:flex-end">
+      <div style="flex:0 0 auto"><label>Tiêu đề cột</label><select id="hdr"><option value="label">Tiếng Việt có dấu (dễ đọc)</option><option value="key">Mã cột không dấu (cho Python / BigQuery / Power BI)</option></select></div>
+      <div style="flex:0 0 auto"><button class="primary" id="xlsx">⬇️ Tải 1 file Excel (.xlsx) — mỗi hạng mục một tab</button></div>
+      <div style="flex:0 0 auto"><button id="dict">📖 Tải Từ điển dữ liệu (CSV)</button></div>
+    </div>
+    <p id="prog"></p><progress id="bar" max="100" value="0" hidden></progress>
+    <p class="muted">File Excel luôn có thêm 2 tab đầu: <b>Doc_me</b> (cách dùng, số dòng từng tab, khoảng ngày đã xuất) và <b>Tu_dien_du_lieu</b> (ý nghĩa, kiểu dữ liệu, cách tính của từng cột).</p>
+  </section>
+
+  <section class="card">
+    <h2>📘 Dùng trên Google Sheets</h2>
+    <ol>
+      <li><b>Cách 1 (khuyên dùng):</b> mở <b>drive.google.com</b> → <b>Mới → Tải tệp lên</b> → chọn file .xlsx vừa tải → bấm đúp file, chọn <b>Mở bằng Google Trang tính</b>. Mỗi hạng mục là một tab.</li>
+      <li><b>Cách 2:</b> trong Google Trang tính, <b>Tệp → Nhập → Tải lên</b> → chọn file .xlsx hoặc .csv → chọn <b>Chèn trang tính mới</b> (hoặc Thay thế trang tính).</li>
+      <li>Cột ngày là ngày thật nên lọc, nhóm theo tháng, làm Pivot table được. Tiền là số nguyên VND. Mọi bảng có cột <b>ID</b> để nối với nhau (ví dụ Chi_tiet_don_hang.<code>don_id</code> ↔ Don_hang.<code>id</code>) bằng hàm VLOOKUP / XLOOKUP hoặc Power Query.</li>
+      <li><b>Dữ liệu đã tải là bản chụp tại thời điểm xuất</b>; muốn cập nhật thì tải lại và nhập lại.</li>
+    </ol>
+  </section>
+</main>
+<script type="module">
+import { $, api, esc, toast, safe, initPage } from '/app.js';
+import { buildXlsx, buildCsv } from '/xlsx-lite.js';
+await initPage();
+const vnDay = d => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+const today = vnDay(Date.now());
+const ymd = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+$('#from').value = today.slice(0, 8) + '01'; $('#to').value = today;
+document.querySelector('.presets').onclick = e => {
+  const p = e.target.dataset.p; if (!p) return;
+  const [y, m] = [Number(today.slice(0, 4)), Number(today.slice(5, 7))];
+  if (p === 'month') { $('#from').value = ymd(y, m, 1); $('#to').value = today; }
+  if (p === 'lastmonth') { const py = m === 1 ? y - 1 : y, pm = m === 1 ? 12 : m - 1; $('#from').value = ymd(py, pm, 1); $('#to').value = ymd(py, pm, new Date(py, pm, 0).getDate()); }
+  if (p === '30') { $('#from').value = vnDay(Date.now() - 29 * 86400e3); $('#to').value = today; }
+  if (p === 'year') { $('#from').value = ymd(y, 1, 1); $('#to').value = today; }
+  if (p === 'all') { $('#from').value = ''; $('#to').value = ''; }
+};
+
+const { datasets } = await api('/api/export/catalog');
+const GROUPS = { goc: 'Dữ liệu gốc (mỗi dòng một bản ghi)', tong_hop: 'Bảng tổng hợp sẵn cho phân tích' };
+$('#list').innerHTML = Object.entries(GROUPS).map(([g, title]) => `<h3 style="margin:14px 0 4px">${title}</h3>` + datasets.filter(d => d.group === g).map(d =>
+  `<div class="ds"><input type="checkbox" data-k="${d.key}" id="c_${d.key}" checked aria-label="${esc(d.title)}"><label class="t" for="c_${d.key}" style="font-weight:400;margin:0"><b>${esc(d.title)} ${d.range ? '<span class="badge">theo ngày</span>' : ''}</b><span class="muted">${esc(d.desc)} (${d.columns.length} cột)</span></label>
+  <button type="button" class="sm btn1" data-csv="${d.key}">⬇️ CSV</button></div>`).join('')).join('');
+$('#all').onclick = () => document.querySelectorAll('[data-k]').forEach(c => (c.checked = true));
+$('#none').onclick = () => document.querySelectorAll('[data-k]').forEach(c => (c.checked = false));
+
+const say = (msg, pct) => { $('#prog').textContent = msg; const b = $('#bar'); b.hidden = pct === undefined; if (pct !== undefined) b.value = pct; };
+const range = () => ({ from: $('#from').value, to: $('#to').value });
+const dl = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
+const stamp = () => { const r = range(); return r.from || r.to ? `${r.from || 'dau'}_${r.to || 'nay'}` : 'tat-ca'; };
+
+// Tải tất cả các trang của 1 hạng mục (mỗi lượt tối đa 1000 dòng).
+async function fetchAll(d, onPage) {
+  const { from, to } = range(), q = new URLSearchParams(); if (d.range && from) q.set('from', from); if (d.range && to) q.set('to', to);
+  const rows = []; let offset = 0, total = null;
+  for (;;) {
+    const r = await api(`/api/export/${d.key}?${q}&offset=${offset}&limit=1000`);
+    if (r.total !== undefined) total = r.total;
+    rows.push(...r.rows); onPage?.(rows.length, total);
+    if (r.next === null) break; offset = r.next;
+  }
+  return rows;
+}
+const headerOf = d => d.columns.map(c => ($('#hdr').value === 'key' ? c.key : c.label));
+const matrix = (d, rows) => rows.map(r => d.columns.map(c => r[c.key] ?? null));
+const dictRows = () => datasets.flatMap(d => d.columns.map(c => [d.title, c.key, c.label, { text: 'Chữ', int: 'Số nguyên', money: 'Tiền (VND, số nguyên)', date: 'Ngày YYYY-MM-DD', datetime: 'Ngày giờ YYYY-MM-DD HH:mm', flag: 'Cờ 1 / 0', percent: 'Phần trăm (số thập phân)' }[c.type] ?? c.type, c.desc || '']));
+const DICT = { columns: ['Hạng mục (tab)', 'Mã cột', 'Tên cột', 'Kiểu dữ liệu', 'Ý nghĩa / cách tính'].map(k => ({ key: k, type: 'text' })), header: ['Hạng mục (tab)', 'Mã cột', 'Tên cột', 'Kiểu dữ liệu', 'Ý nghĩa / cách tính'] };
+
+$('#list').addEventListener('click', safe(async e => {
+  const k = e.target.dataset.csv; if (!k) return;
+  const d = datasets.find(x => x.key === k); e.target.disabled = true;
+  try {
+    const rows = await fetchAll(d, (n, t) => say(`Đang tải ${d.title}… ${n}/${t ?? '?'} dòng`, t ? Math.round(n / Math.max(t, 1) * 100) : undefined));
+    dl(new Blob([buildCsv(d.columns, headerOf(d), matrix(d, rows))], { type: 'text/csv;charset=utf-8' }), `keng-bbq_${d.title}_${stamp()}.csv`);
+    say(`Đã tải ${d.title}: ${rows.length} dòng`);
+  } finally { e.target.disabled = false; }
+}));
+
+$('#dict').onclick = safe(async () => {
+  dl(new Blob([buildCsv(DICT.columns, DICT.header, dictRows())], { type: 'text/csv;charset=utf-8' }), 'keng-bbq_Tu_dien_du_lieu.csv'); say('Đã tải Từ điển dữ liệu');
+});
+
+$('#xlsx').onclick = safe(async () => {
+  const chosen = datasets.filter(d => document.querySelector(`[data-k="${d.key}"]`).checked);
+  if (!chosen.length) return toast('Chọn ít nhất một hạng mục', true);
+  $('#xlsx').disabled = true;
+  try {
+    const sheets = [], counts = [];
+    for (const [i, d] of chosen.entries()) {
+      const rows = await fetchAll(d, (n, t) => say(`(${i + 1}/${chosen.length}) Đang tải ${d.title}… ${n}/${t ?? '?'} dòng`, Math.round((i + (t ? n / Math.max(t, 1) : 0)) / chosen.length * 100)));
+      sheets.push({ name: d.title, columns: d.columns, header: headerOf(d), rows: matrix(d, rows) }); counts.push([d.title, d.desc, d.range ? 'Có' : 'Không', rows.length]);
+    }
+    const r = range(), now = new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+    const readme = [['Dữ liệu xuất từ TỔNG KHO · Kẻng BBQ'], ['Xuất lúc (giờ Việt Nam)', now], ['Khoảng ngày', r.from || r.to ? `${r.from || '…'} đến ${r.to || '…'} (áp dụng cho các tab có đánh dấu "theo ngày")` : 'Tất cả thời gian'], [],
+      ['QUY ƯỚC CHUNG'], ['Múi giờ', 'Mọi ngày giờ theo giờ Việt Nam (UTC+7).'], ['Tiền', 'Số nguyên VND, không có dấu phân cách hay ký hiệu ₫.'], ['Khóa nối bảng', 'Cột "id" / "…_id" là mã nội bộ duy nhất, dùng để nối các tab (VLOOKUP / XLOOKUP / Power Query).'],
+      ['Doanh thu', 'Chỉ tính đơn đã giao hoặc hoàn thành. Doanh thu = Σ đơn giá × số lượng; lợi nhuận = doanh thu − giá vốn. Đơn online tính vào ngày giao, đơn quầy tính vào ngày bán.'], ['Công nợ khách', 'Chỉ tính đơn đã xác nhận trở đi: tổng tiền − đã thu (không âm).'],
+      ['Số âm / dương', 'Cột "có dấu": thu / nhập vào là dương, chi / xuất ra là âm; cộng lại ra dòng tiền ròng hoặc biến động kho ròng.'], ['Dữ liệu là bản chụp', 'Tại thời điểm xuất. Muốn cập nhật thì xuất lại.'], [],
+      ['DANH SÁCH TAB', 'Ý nghĩa', 'Theo ngày', 'Số dòng'], ...counts];
+    const sheetsAll = [
+      { name: 'Doc_me', columns: [{ type: 'text' }, { type: 'text' }, { type: 'text' }, { type: 'int' }], header: ['Hướng dẫn', 'Nội dung', '', ''], rows: readme.map(r => [r[0] ?? null, r[1] ?? null, r[2] ?? null, r[3] ?? null]) },
+      { name: 'Tu_dien_du_lieu', columns: DICT.columns, header: DICT.header, rows: dictRows() }, ...sheets];
+    say('Đang tạo file Excel…');
+    dl(new Blob([buildXlsx(sheetsAll)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `keng-bbq-du-lieu_${vnDay(Date.now())}.xlsx`);
+    say(`Đã tải file Excel: ${chosen.length} hạng mục, ${counts.reduce((s, c) => s + c[3], 0)} dòng dữ liệu`, 100);
+  } finally { $('#xlsx').disabled = false; }
+});
+</script>
+</body>
+</html>

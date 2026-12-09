@@ -11,7 +11,7 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test test/",
-    "test:cloud": "node --test test/cloud.test.js test/xoa.test.js",
+    "test:cloud": "node --test test/cloud.test.js test/xoa.test.js test/thuchi-xuat.test.js test/xlsx.test.js test/ton-kho.test.js test/nhap-file.test.js",
     "build:admin": "node build.mjs admin",
     "build:shop": "node build.mjs shop",
     "demo": "node demo.mjs"
@@ -25,6 +25,7 @@
     "zxing-wasm": "^3.1.8"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.6.3"
+    "@electric-sql/pglite": "^0.6.3",
+    "xlsx": "^0.18.5"
   }
 }

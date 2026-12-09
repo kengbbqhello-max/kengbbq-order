@@ -12,7 +12,7 @@ export function createRouter() {
   const layers = [], before = [];
   const add = method => (path, ...fns) => { for (const p of [].concat(path)) layers.push({ method, ...compile(p), fns }); };
   return {
-    get: add('GET'), post: add('POST'), patch: add('PATCH'), delete: add('DELETE'),
+    get: add('GET'), post: add('POST'), put: add('PUT'), patch: add('PATCH'), delete: add('DELETE'),
     use: fn => before.push(fn), // chạy trước mọi route (nạp phiên đăng nhập)
     // Trả Response nếu có route khớp, null nếu không có (để phục vụ file tĩnh).
     async handle(req, res) {

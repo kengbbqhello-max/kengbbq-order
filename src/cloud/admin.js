@@ -4,6 +4,10 @@ import { createRouter } from './mini.js';
 import { HttpError, int, str, norm, HASH_SQL } from './util.js';
 import { moveStock, ensureLot, applyOrderStock, buildLines, insertOrder, itemsOf, setupAuth } from './core.js';
 import { registerDeleteRoutes } from './delete.js';
+import { registerCashRoutes } from './cash.js';
+import { registerExportRoutes } from './export.js';
+import { registerStockReportRoutes } from './stock-report.js';
+import { registerProductImportRoutes } from './product-import.js';
 
 const ROLES = ['admin', 'kho', 'nhan_vien'];          // nhân sự nội bộ: chỉ những vai trò này vào được web quản trị
 const ALL_ROLES = [...ROLES, 'khach'];                 // + tài khoản khách (đăng nhập ở web đặt hàng riêng)
@@ -19,6 +23,10 @@ export const PAGES = {
   '/dashboard.html': ['admin'],
   '/nguoi-dung.html': ['admin'],
   '/qr-cua-hang.html': ROLES,
+  '/thu-chi.html': ['admin', 'nhan_vien'],
+  '/xuat-du-lieu.html': ['admin'],
+  '/ton-kho.html': ['admin', 'kho'],
+  '/nhap-file.html': ['admin', 'kho'],
   '/khach-hang.html': ['admin', 'nhan_vien'],
   '/nha-cung-cap.html': ['admin', 'kho'],
 };
@@ -49,9 +57,10 @@ const prodCols = 'id, sku, barcode, name, unit, price, cost, stock, low_stock, a
 const prodColsP = prodCols.split(', ').map(c => 'p.' + c).join(', ');
 
 // ---------- công nợ, thanh toán, trả hàng (dùng chung cho khách và NCC) ----------
-const addPayment = (db, kind, { customerId = null, supplierId = null, orderId = null, stockInId = null, amount, note = '', userId }) =>
-  db.run('INSERT INTO payments (kind, customer_id, supplier_id, order_id, stock_in_id, amount, note, user_id) VALUES (?,?,?,?,?,?,?,?)',
-    kind, customerId, supplierId, orderId, stockInId, amount, note, userId);
+// source: cong_no (mặc định) | ban_quay | nhap_hang | hoan_tien. Mọi tiền vào/ra đều ghi ở đây để làm sổ dòng tiền.
+const addPayment = (db, kind, { customerId = null, supplierId = null, orderId = null, stockInId = null, amount, note = '', userId, source = 'cong_no' }) =>
+  amount > 0 ? db.run('INSERT INTO payments (kind, customer_id, supplier_id, order_id, stock_in_id, amount, note, user_id, source) VALUES (?,?,?,?,?,?,?,?,?)',
+    kind, customerId, supplierId, orderId, stockInId, amount, note, userId, source) : null;
 
 // Trả nợ cho danh sách chứng từ (đơn bán: kind thu, đơn nhập: kind chi), cũ trước mới sau. amount trống = trả hết.
 async function payDebt(db, kind, docs, amount, { note = '', userId }) {
@@ -168,6 +177,10 @@ export function createAdminApp(env = {}) {
     wrongAppMessage: () => `Tài khoản khách hàng đăng nhập ở web đặt hàng: ${shopUrl()}`,
   });
   const needAny = need(...ROLES);
+  registerProductImportRoutes(app, need, productInput); // nhập / cập nhật sản phẩm từ file
+  registerStockReportRoutes(app, need); // báo cáo tổng tồn kho (admin, kho)
+  registerExportRoutes(app, need); // xuất dữ liệu phân tích (admin)
+  registerCashRoutes(app, need); // sổ thu chi + báo cáo dòng tiền
   registerDeleteRoutes(app, need); // xóa từng cái / hàng loạt, dọn dữ liệu thử, sao lưu, nhật ký (chỉ admin)
 
   // ---------- khách hàng (công nợ, lịch sử mua) ----------
@@ -217,7 +230,7 @@ export function createAdminApp(env = {}) {
                              WHERE customer_id = ? ORDER BY id DESC LIMIT 300`, c.id);
     c.returns = await db.all('SELECT r.*, o.code AS order_code FROM returns r LEFT JOIN orders o ON o.id = r.order_id WHERE r.customer_id = ? ORDER BY r.id DESC', c.id);
     c.payments = await db.all(`SELECT p.*, o.code AS order_code, u.full_name AS user_name FROM payments p LEFT JOIN orders o ON o.id = p.order_id
-                               LEFT JOIN users u ON u.id = p.user_id WHERE p.customer_id = ? ORDER BY p.id DESC`, c.id);
+                               LEFT JOIN users u ON u.id = p.user_id WHERE p.customer_id = ? AND p.source = 'cong_no' ORDER BY p.id DESC`, c.id);
     res.json(c);
   });
   app.post('/api/customers/:id/payments', need('admin', 'nhan_vien'), async (req, res) => {
@@ -253,7 +266,7 @@ export function createAdminApp(env = {}) {
                                 FROM stock_ins WHERE supplier_id = ? ORDER BY id DESC LIMIT 300`, s.id);
     s.returns = await db.all('SELECT r.*, si.code AS stock_in_code FROM returns r LEFT JOIN stock_ins si ON si.id = r.stock_in_id WHERE r.supplier_id = ? ORDER BY r.id DESC', s.id);
     s.payments = await db.all(`SELECT p.*, si.code AS stock_in_code, u.full_name AS user_name FROM payments p LEFT JOIN stock_ins si ON si.id = p.stock_in_id
-                               LEFT JOIN users u ON u.id = p.user_id WHERE p.supplier_id = ? ORDER BY p.id DESC`, s.id);
+                               LEFT JOIN users u ON u.id = p.user_id WHERE p.supplier_id = ? AND p.source = 'cong_no' ORDER BY p.id DESC`, s.id);
     res.json(s);
   });
   app.post('/api/suppliers/:id/payments', need('admin', 'kho'), async (req, res) => {
@@ -423,6 +436,7 @@ export function createAdminApp(env = {}) {
       }
       const total = goods + shipFee;
       await t.run('UPDATE stock_ins SET code = ?, goods_total = ?, total = ?, paid = ? WHERE id = ?', 'PN' + String(id).padStart(6, '0'), goods, total, paidAll ? total : 0, id);
+      if (paidAll) await addPayment(t, 'chi', { supplierId, stockInId: id, amount: total, note: 'Thanh toán khi nhập hàng', userId: req.user.id, source: 'nhap_hang' });
       return { id, lots };
     });
     res.status(201).json({ ...(await getStockIn(db, result.id)), lots: result.lots, lines: items.length });
@@ -458,6 +472,7 @@ export function createAdminApp(env = {}) {
       const { refund, paid } = afterReturn(si.paid, si.total, total);
       await t.run('UPDATE stock_ins SET goods_total = ?, total = ?, paid = ? WHERE id = ?', goods, total, paid, id);
       await insertReturn(t, 'ncc', { stockInId: id, supplierId: si.supplier_id, value: si.total - total, refund, lines, note: b.note, userId: req.user.id });
+      await addPayment(t, 'thu', { supplierId: si.supplier_id, stockInId: id, amount: refund, note: 'Nhà cung cấp hoàn tiền khi trả hàng', userId: req.user.id, source: 'hoan_tien' });
     });
     res.json(await getStockIn(db, id));
   });
@@ -525,6 +540,7 @@ export function createAdminApp(env = {}) {
       const id = await insertOrder(t, { channel: 'quay', status: 'hoan_thanh', lines, total, paid, customerId: cust?.id ?? null,
         customer: { name: str(b.customer_name, 'tên khách', { max: 100 }) || cust?.full_name || '', phone: cust?.phone, address: cust?.address,
           note: str(b.note, 'ghi chú', { max: 500 }) }, userId: req.user.id });
+      await addPayment(t, 'thu', { customerId: cust?.id ?? null, orderId: id, amount: Math.min(paid, total), note: 'Bán tại quầy', userId: req.user.id, source: 'ban_quay' });
       // Trừ kho theo từng dòng quét: dòng có lot_id (quét tem lô) trừ đúng lô đó, còn lại xuất FIFO.
       for (const i of b.items)
         await moveStock(t, Number(i.product_id), -Number(i.qty), 'ban_quay', { orderId: id, userId: req.user.id, lotId: i.lot_id ? int(i.lot_id, 'Lô', 1) : null });
@@ -619,6 +635,7 @@ export function createAdminApp(env = {}) {
       const { refund, paid } = afterReturn(o.paid, o.total, total);
       await t.run('UPDATE orders SET total = ?, paid = ?, updated_by = ?, updated_at = now() WHERE id = ?', total, paid, req.user.id, id);
       await insertReturn(t, 'khach', { orderId: id, customerId: o.customer_id, value: o.total - total, refund, lines, note: b.note, userId: req.user.id });
+      await addPayment(t, 'chi', { customerId: o.customer_id, orderId: id, amount: refund, note: 'Hoàn tiền trả hàng', userId: req.user.id, source: 'hoan_tien' });
     });
     res.json(await getOrder(db, id));
   });
@@ -648,6 +665,10 @@ export function createAdminApp(env = {}) {
                              SUM(CASE WHEN o.channel = 'quay' THEN o.total ELSE 0 END) AS quay,
                              SUM(CASE WHEN o.channel = 'online' THEN o.total ELSE 0 END) AS online
                            FROM orders o WHERE ${inRange} GROUP BY ${doneDay} ORDER BY day`),
+      daily_profit: await db.all(`SELECT ${doneDay} AS day, COALESCE(SUM((i.price - i.cost) * i.qty), 0) AS profit
+                                  FROM orders o JOIN order_items i ON i.order_id = o.id WHERE ${inRange} GROUP BY ${doneDay} ORDER BY day`),
+      stock_by_cat: await db.all(`SELECT COALESCE(c.name, 'Khác') AS name, COALESCE(SUM(p.stock * p.cost), 0) AS value, COUNT(*) AS n
+                                 FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.active = 1 GROUP BY COALESCE(c.name, 'Khác') ORDER BY value DESC LIMIT 12`),
       top: await db.all(`SELECT MAX(i.name) AS name, SUM(i.qty) AS qty, SUM(i.price * i.qty) AS revenue
                          FROM orders o JOIN order_items i ON i.order_id = o.id WHERE ${inRange}
                          GROUP BY i.product_id ORDER BY qty DESC LIMIT 5`),

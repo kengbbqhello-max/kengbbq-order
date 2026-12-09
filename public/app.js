@@ -1,5 +1,7 @@
 // Hàm dùng chung cho mọi trang.
 import { scan } from '/scanner.js';
+import { ic, gi } from '/icons.js'; // bộ icon kính V10; cũng tự đổi emoji còn sót thành icon
+export { ic, gi };
 export const $ = s => document.querySelector(s);
 export const vnd = n => Number(n || 0).toLocaleString('vi-VN') + ' ₫';
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -38,17 +40,21 @@ export function toast(msg, isError = false) {
 export const safe = fn => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message, true); } };
 
 const MENU = [
-  ['/dashboard.html', '📊', 'Dashboard', ['admin']],
-  ['/ban-hang.html', '🧾', 'Bán tại quầy', ['admin', 'nhan_vien']],
-  ['/don-hang.html', '📦', 'Đơn hàng', ['admin', 'nhan_vien']],
-  ['/san-pham.html', '🥩', 'Sản phẩm', ['admin', 'kho', 'nhan_vien']],
-  ['/nhap-hang.html', '📥', 'Nhập hàng', ['admin', 'kho']],
-  ['/kho.html', '🏬', 'Kho', ['admin', 'kho']],
-  ['/khach-hang.html', '🤝', 'Khách hàng', ['admin', 'nhan_vien']],
-  ['/nha-cung-cap.html', '🚚', 'Nhà cung cấp', ['admin', 'kho']],
-  ['/in-tem.html', '🏷️', 'In tem', ['admin', 'kho']],
-  ['/qr-cua-hang.html', '📱', 'QR đặt hàng', ['admin', 'kho', 'nhan_vien']],
-  ['/nguoi-dung.html', '👥', 'Tài khoản', ['admin']],
+  ['/dashboard.html', 'chart', 'Dashboard', ['admin']],
+  ['/ban-hang.html', 'receipt', 'Bán tại quầy', ['admin', 'nhan_vien']],
+  ['/don-hang.html', 'box', 'Đơn hàng', ['admin', 'nhan_vien']],
+  ['/san-pham.html', 'meat', 'Sản phẩm', ['admin', 'kho', 'nhan_vien']],
+  ['/nhap-hang.html', 'inbox', 'Nhập hàng', ['admin', 'kho']],
+  ['/kho.html', 'store', 'Kho', ['admin', 'kho']],
+  ['/ton-kho.html', 'clipboard', 'Tồn kho tổng', ['admin', 'kho']],
+  ['/nhap-file.html', 'upload', 'Nhập từ file', ['admin', 'kho']],
+  ['/thu-chi.html', 'wallet', 'Thu chi', ['admin', 'nhan_vien']],
+  ['/khach-hang.html', 'contact', 'Khách hàng', ['admin', 'nhan_vien']],
+  ['/nha-cung-cap.html', 'truck', 'Nhà cung cấp', ['admin', 'kho']],
+  ['/in-tem.html', 'tag', 'In tem', ['admin', 'kho']],
+  ['/qr-cua-hang.html', 'phone', 'QR đặt hàng', ['admin', 'kho', 'nhan_vien']],
+  ['/xuat-du-lieu.html', 'upload', 'Xuất dữ liệu', ['admin']],
+  ['/nguoi-dung.html', 'users', 'Tài khoản', ['admin']],
 ];
 export const BRAND = 'TỔNG KHO';
 const brandHtml = `<a class="brand" href="/"><img src="/logo.png" alt="Logo Kẻng BBQ"><span><b>${BRAND}</b><small>Kẻng BBQ · Hệ thống lẩu nướng</small></span></a>`;
@@ -58,7 +64,7 @@ const initials = n => String(n || '?').trim().split(/s+/).slice(-1)[0][0]?.toUpp
 export async function initPage() {
   const { user } = await api('/api/auth/me');
   const items = MENU.filter(m => m[3].includes(user.role));
-  const link = ([href, ic, label]) => `<a href="${href}" class="${location.pathname === href ? 'on' : ''}"><span class="ic" aria-hidden="true">${ic}</span><span class="lbl">${label}</span></a>`;
+  const link = ([href, ic, label]) => `<a href="${href}" class="${location.pathname === href ? 'on' : ''}"><span class="ic">${gi(ic)}</span><span class="lbl">${label}</span></a>`;
   const tabs = items.slice(0, 4), inTabs = tabs.some(m => m[0] === location.pathname);
 
   const side = document.createElement('aside');
@@ -71,11 +77,11 @@ export async function initPage() {
 
   const top = document.createElement('header');
   top.className = 'topbar';
-  top.innerHTML = `${brandHtml}<a class="icon-btn" href="/san-pham.html?low=1" style="margin-left:auto" aria-label="Cảnh báo hết hàng">🔔<span class="dot" id="bellCount" hidden></span></a>`;
+  top.innerHTML = `${brandHtml}<a class="icon-btn" href="/san-pham.html?low=1" style="margin-left:auto" aria-label="Cảnh báo hết hàng">${ic('bell')}<span class="dot" id="bellCount" hidden></span></a>`;
 
   const bar = document.createElement('nav');
   bar.className = 'tabbar'; bar.setAttribute('aria-label', 'Menu nhanh');
-  bar.innerHTML = tabs.map(link).join('') + `<button type="button" data-more class="${inTabs ? '' : 'on'}"><span class="ic" aria-hidden="true">☰</span><span class="lbl">Thêm</span></button>`;
+  bar.innerHTML = tabs.map(link).join('') + `<button type="button" data-more class="${inTabs ? '' : 'on'}"><span class="ic">${gi('menu')}</span><span class="lbl">Thêm</span></button>`;
 
   const sheet = document.createElement('dialog');
   sheet.className = 'sheet';

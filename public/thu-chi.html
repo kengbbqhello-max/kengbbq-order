@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thu chi · TỔNG KHO</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .kind-thu { color: var(--ok); font-weight: 700; } .kind-chi { color: var(--danger); font-weight: 700; }
+  .bar { height: 10px; border-radius: 6px; min-width: 2px; } .bar.thu { background: #5aa469; } .bar.chi { background: #d9695f; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .seg { display: inline-flex; background: var(--brown-100); border-radius: 12px; padding: 3px; gap: 2px; }
+  .seg label { margin: 0; padding: 8px 18px; border-radius: 10px; cursor: pointer; font-weight: 700; }
+  .seg input { display: none; } .seg input:checked + span { color: #fff; }
+  .seg label:has(input:checked) { background: var(--brown-800); color: #fff; }
+  .seg label:has(input[value=thu]:checked) { background: #3f8a4f; } .seg label:has(input[value=chi]:checked) { background: #b8453b; }
+</style>
+</head>
+<body>
+<main>
+  <div class="page-head"><h1>Thu chi</h1>
+    <div class="tabs" role="tablist"><button class="on" data-tab="so" role="tab">Sổ thu chi</button><button data-tab="flow" role="tab" class="adm" hidden>Dòng tiền</button><button data-tab="cfg" role="tab" class="adm" hidden>Danh mục &amp; số dư</button></div></div>
+
+  <section id="so">
+    <form class="card" id="f">
+      <h2 id="ftitle">Lập phiếu thu / chi</h2>
+      <div class="row" style="align-items:flex-end">
+        <div style="flex:0 0 auto"><label>Loại phiếu</label><div class="seg"><label><input type="radio" name="kind" value="chi" checked><span>Chi</span></label><label><input type="radio" name="kind" value="thu"><span>Thu</span></label></div></div>
+        <div><label for="cat">Danh mục *</label><select id="cat" required></select></div>
+        <div><label for="amount">Số tiền (₫) *</label><input id="amount" type="number" min="1" required inputmode="numeric"></div>
+        <div><label for="method">Hình thức</label><select id="method"><option value="tien_mat">Tiền mặt</option><option value="chuyen_khoan">Chuyển khoản</option></select></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <div><label for="party">Đối tượng (người nhận / trả tiền)</label><input id="party" maxlength="200" placeholder="VD: Bác xe ôm, chủ nhà, EVN…"></div>
+        <div style="flex:2"><label for="note">Ghi chú</label><input id="note" maxlength="500" placeholder="VD: tiền điện tháng 12"></div>
+        <div id="dateBox" hidden><label for="at">Ngày (admin chọn được)</label><input id="at" type="date"></div>
+        <div style="flex:0 0 auto"><button class="primary" id="saveBtn">+ Lập phiếu</button> <button type="button" id="cancelEdit" hidden>Hủy sửa</button></div>
+      </div>
+      <p class="muted" style="margin-bottom:0">Tiền bán hàng, nhập hàng, thu nợ, trả nợ nhà cung cấp, hoàn tiền trả hàng <b>do hệ thống tự ghi</b> — không cần lập phiếu ở đây. Phiếu ở đây dành cho các khoản khác (lương, thuê mặt bằng, điện nước, vốn góp…).</p>
+    </form>
+    <div class="card" style="overflow-x:auto">
+      <div class="row" style="align-items:flex-end;margin-bottom:10px">
+        <div><label for="from">Từ ngày</label><input id="from" type="date"></div>
+        <div><label for="to">Đến ngày</label><input id="to" type="date"></div>
+        <div><label for="fkind">Loại</label><select id="fkind"><option value="">Tất cả</option><option value="thu">Thu</option><option value="chi">Chi</option></select></div>
+        <div style="flex:2"><label for="q">Tìm</label><input id="q" placeholder="Danh mục, đối tượng, ghi chú, mã phiếu…"></div>
+      </div>
+      <p class="muted" id="sum"></p>
+      <table><thead><tr><th>Mã</th><th>Thời gian</th><th>Loại</th><th>Danh mục</th><th class="num">Số tiền</th><th>Hình thức</th><th>Đối tượng · Ghi chú</th><th>Người lập</th><th></th></tr></thead><tbody id="list"></tbody></table>
+    </div>
+  </section>
+
+  <section id="flow" hidden>
+    <div class="card"><div class="row" style="align-items:flex-end">
+      <div><label for="rfrom">Từ ngày</label><input id="rfrom" type="date"></div><div><label for="rto">Đến ngày</label><input id="rto" type="date"></div>
+      <div><label for="rgroup">Nhóm theo</label><select id="rgroup"><option value="day">Ngày</option><option value="month">Tháng</option></select></div>
+      <div style="flex:0 0 auto"><button class="primary" id="rgo">Xem báo cáo</button></div></div></div>
+    <div class="tiles" id="tiles"></div>
+    <div class="card" style="overflow-x:auto"><h2>Theo danh mục</h2><table><thead><tr><th>Loại</th><th>Danh mục</th><th>Nguồn</th><th>Hình thức</th><th class="num">Số phiếu</th><th class="num">Số tiền</th></tr></thead><tbody id="cats"></tbody></table></div>
+    <div class="card" style="overflow-x:auto"><h2>Theo thời gian</h2><table><thead><tr><th>Kỳ</th><th class="num">Thu</th><th class="num">Chi</th><th class="num">Ròng</th><th style="width:34%">Thu / chi</th></tr></thead><tbody id="series"></tbody></table><p class="muted" id="rnote"></p></div>
+  </section>
+
+  <section id="cfg" hidden>
+    <form class="card" id="fOpen">
+      <h2>Số dư đầu kỳ</h2>
+      <p class="muted">Nhập số tiền đang có <b>tại đầu ngày</b> bạn chọn. Báo cáo Dòng tiền sẽ tính số dư từ ngày đó trở đi (số dư = đầu kỳ + thu − chi).</p>
+      <div class="row" style="align-items:flex-end"><div><label for="oAt">Từ ngày</label><input id="oAt" type="date" required></div><div><label for="oTm">Tiền mặt (₫)</label><input id="oTm" type="number" value="0"></div>
+        <div><label for="oCk">Ngân hàng (₫)</label><input id="oCk" type="number" value="0"></div><div style="flex:0 0 auto"><button class="primary">Lưu số dư</button></div></div>
+    </form>
+    <form class="card" id="fCat">
+      <h2>Danh mục thu / chi</h2>
+      <div class="row" style="align-items:flex-end"><div style="flex:0 0 140px"><label for="cKind">Loại</label><select id="cKind"><option value="chi">Chi</option><option value="thu">Thu</option></select></div>
+        <div><label for="cName">Tên danh mục mới</label><input id="cName" required maxlength="100"></div><div style="flex:0 0 auto"><button class="primary">+ Thêm danh mục</button></div></div>
+    </form>
+    <div class="card" style="overflow-x:auto"><table><thead><tr><th>Loại</th><th>Danh mục</th><th>Trạng thái</th><th></th></tr></thead><tbody id="catList"></tbody></table></div>
+  </section>
+</main>
+<script type="module">
+import { $, api, vnd, esc, time, toast, safe, initPage, enableBulkDelete } from '/app.js';
+const me = await initPage();
+const isAdmin = me.role === 'admin';
+const vnDay = d => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+const today = vnDay(Date.now());
+const kindLbl = k => (k === 'thu' ? '<span class="kind-thu">Thu</span>' : '<span class="kind-chi">Chi</span>');
+let cats = [], entries = [], editing = null;
+
+if (isAdmin) { document.querySelectorAll('.adm').forEach(b => (b.hidden = false)); $('#dateBox').hidden = false; }
+$('#from').value = today.slice(0, 8) + '01'; $('#to').value = today; $('#rfrom').value = today.slice(0, 8) + '01'; $('#rto').value = today; $('#at').value = today;
+
+const kind = () => document.querySelector('[name=kind]:checked').value;
+const fillCats = () => {
+  const keep = $('#cat').value;
+  $('#cat').innerHTML = '<option value="">— Chọn danh mục —</option>' + cats.filter(c => c.kind === kind() && c.active).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  $('#cat').value = keep;
+};
+document.querySelectorAll('[name=kind]').forEach(r => (r.onchange = () => { $('#cat').value = ''; fillCats(); }));
+
+const loadCats = safe(async () => {
+  cats = await api('/api/cash/categories'); fillCats();
+  if (isAdmin) $('#catList').innerHTML = cats.map(c => `<tr><td>${kindLbl(c.kind)}</td><td>${esc(c.name)}</td><td>${c.active ? '<span class="badge ok">Đang dùng</span>' : '<span class="badge">Đã ẩn</span>'}</td>
+    <td style="white-space:nowrap"><button class="sm" data-ren="${c.id}">Đổi tên</button> <button class="sm" data-tog="${c.id}">${c.active ? 'Ẩn' : 'Hiện'}</button> <button class="sm danger" data-delcat="${c.id}">Xóa</button></td></tr>`).join('');
+});
+
+const load = safe(async () => {
+  const p = new URLSearchParams({ from: $('#from').value, to: $('#to').value, kind: $('#fkind').value, q: $('#q').value });
+  entries = await api('/api/cash/entries?' + p);
+  const thu = entries.filter(e => e.kind === 'thu').reduce((s, e) => s + e.amount, 0), chi = entries.filter(e => e.kind === 'chi').reduce((s, e) => s + e.amount, 0);
+  $('#sum').innerHTML = `${entries.length} phiếu lập tay · Thu <b class="kind-thu">${vnd(thu)}</b> · Chi <b class="kind-chi">${vnd(chi)}</b> · Ròng <b>${vnd(thu - chi)}</b>`;
+  $('#list').innerHTML = entries.map(e => `<tr data-id="${e.id}"><td><b>${esc(e.code)}</b></td><td>${time(e.entry_at)}</td><td>${kindLbl(e.kind)}</td><td>${esc(e.category_name)}</td>
+    <td class="num ${e.kind === 'thu' ? 'kind-thu' : 'kind-chi'}">${e.kind === 'thu' ? '+' : '−'}${vnd(e.amount)}</td><td>${e.method === 'tien_mat' ? 'Tiền mặt' : 'Chuyển khoản'}</td>
+    <td>${esc(e.counterparty)}<div class="muted">${esc(e.note)}</div></td><td>${esc(e.user_name || '')}</td><td>${isAdmin ? `<button class="sm" data-edit="${e.id}">Sửa</button>` : ''}</td></tr>`).join('')
+    || '<tr><td colspan="9" class="empty">Chưa có phiếu nào trong khoảng này</td></tr>';
+});
+
+const reset = () => { editing = null; $('#f').reset(); $('#at').value = today; $('#ftitle').textContent = 'Lập phiếu thu / chi'; $('#saveBtn').textContent = '+ Lập phiếu'; $('#cancelEdit').hidden = true; fillCats(); };
+$('#cancelEdit').onclick = reset;
+$('#f').onsubmit = safe(async e => {
+  e.preventDefault();
+  const body = { kind: kind(), category_id: Number($('#cat').value), amount: Number($('#amount').value), method: $('#method').value, counterparty: $('#party').value, note: $('#note').value };
+  if (isAdmin && $('#at').value && (editing || $('#at').value !== today)) body.entry_at = $('#at').value; // hôm nay (mặc định) thì lấy đúng giờ hiện tại
+  const r = editing ? await api('/api/cash/entries/' + editing, { method: 'PATCH', body }) : await api('/api/cash/entries', { method: 'POST', body });
+  toast(editing ? `Đã sửa phiếu ${r.code}` : `Đã lập phiếu ${r.code}`); reset(); load();
+});
+$('#list').addEventListener('click', e => {
+  const id = Number(e.target.dataset.edit); if (!id) return;
+  const x = entries.find(v => v.id === id); editing = id;
+  document.querySelector(`[name=kind][value=${x.kind}]`).checked = true; fillCats(); $('#cat').value = x.category_id ?? '';
+  $('#amount').value = x.amount; $('#method').value = x.method; $('#party').value = x.counterparty; $('#note').value = x.note; $('#at').value = vnDay(x.entry_at);
+  $('#ftitle').textContent = `Sửa phiếu ${x.code}`; $('#saveBtn').textContent = 'Lưu sửa'; $('#cancelEdit').hidden = false; scrollTo({ top: 0, behavior: 'smooth' });
+});
+['from', 'to', 'fkind'].forEach(id => ($('#' + id).onchange = load));
+let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
+
+// ---- báo cáo dòng tiền ----
+const loadFlow = safe(async () => {
+  const r = await api(`/api/cash/report?from=${$('#rfrom').value}&to=${$('#rto').value}&group=${$('#rgroup').value}`);
+  const b = r.balances;
+  $('#tiles').innerHTML = `<div class="tile"><span class="muted">Tổng thu</span><div class="big kind-thu">${vnd(r.totals.thu)}</div><div class="muted">hệ thống ${vnd(r.he_thong.thu)} · phiếu tay ${vnd(r.totals.thu - r.he_thong.thu)}</div></div>
+    <div class="tile"><span class="muted">Tổng chi</span><div class="big kind-chi">${vnd(r.totals.chi)}</div><div class="muted">hệ thống ${vnd(r.he_thong.chi)} · phiếu tay ${vnd(r.totals.chi - r.he_thong.chi)}</div></div>
+    <div class="tile"><span class="muted">Dòng tiền ròng</span><div class="big ${r.totals.net < 0 ? 'kind-chi' : ''}">${vnd(r.totals.net)}</div></div>
+    <div class="tile"><span class="muted">Số dư cuối kỳ</span>${b?.end ? `<div class="big">${vnd(b.end.tong)}</div><div class="muted">Tiền mặt ${vnd(b.end.tien_mat)} · Ngân hàng ${vnd(b.end.chuyen_khoan)}</div>${b.start ? `<div class="muted">Đầu kỳ ${vnd(b.start.tong)}</div>` : ''}` : '<div class="muted">Chưa nhập số dư đầu kỳ (tab "Danh mục &amp; số dư") hoặc kỳ xem trước ngày chốt</div>'}</div>`;
+  $('#cats').innerHTML = r.byCategory.map(c => `<tr><td>${kindLbl(c.kind)}</td><td>${esc(c.danh_muc)}</td><td>${c.nguon === 'he_thong' ? '<span class="badge">Hệ thống</span>' : '<span class="badge warn">Phiếu tay</span>'}</td><td>${c.method === 'tien_mat' ? 'Tiền mặt' : 'Chuyển khoản'}</td><td class="num">${c.so_phieu}</td><td class="num">${vnd(c.so_tien)}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Không có giao dịch trong khoảng này</td></tr>';
+  const max = Math.max(1, ...r.series.map(s => Math.max(s.thu, s.chi)));
+  $('#series').innerHTML = r.series.map(s => `<tr><td>${esc(s.ky)}</td><td class="num kind-thu">${vnd(s.thu)}</td><td class="num kind-chi">${vnd(s.chi)}</td><td class="num">${vnd(s.thu - s.chi)}</td>
+    <td><div class="bar thu" style="width:${(s.thu / max * 100).toFixed(1)}%"></div><div class="bar chi" style="width:${(s.chi / max * 100).toFixed(1)}%;margin-top:3px"></div></td></tr>`).join('') || '<tr><td colspan="5" class="empty">Không có dữ liệu</td></tr>';
+  $('#rnote').textContent = r.note;
+});
+$('#rgo').onclick = loadFlow;
+
+// ---- danh mục & số dư ----
+$('#fCat').onsubmit = safe(async e => { e.preventDefault(); await api('/api/cash/categories', { method: 'POST', body: { kind: $('#cKind').value, name: $('#cName').value } }); $('#cName').value = ''; toast('Đã thêm danh mục'); loadCats(); });
+$('#catList').addEventListener('click', safe(async e => {
+  const d = e.target.dataset;
+  if (d.ren) { const c = cats.find(x => x.id == d.ren), n = prompt('Tên danh mục:', c.name); if (n) { await api('/api/cash/categories/' + c.id, { method: 'PATCH', body: { name: n } }); toast('Đã đổi tên'); loadCats(); } }
+  if (d.tog) { const c = cats.find(x => x.id == d.tog); await api('/api/cash/categories/' + c.id, { method: 'PATCH', body: { active: !c.active } }); loadCats(); }
+  if (d.delcat) { const c = cats.find(x => x.id == d.delcat); if (!confirm(`Xóa danh mục "${c.name}"? Phiếu cũ vẫn giữ tên danh mục.`)) return; const r = await api('/api/cash-categories/delete', { method: 'POST', body: { ids: [c.id] } }); toast(r.deleted.length ? 'Đã xóa danh mục' : r.blocked[0].reason, !r.deleted.length); loadCats(); }
+}));
+$('#fOpen').onsubmit = safe(async e => { e.preventDefault(); await api('/api/cash/opening', { method: 'PUT', body: { as_of: $('#oAt').value, tien_mat: Number($('#oTm').value), chuyen_khoan: Number($('#oCk').value) } }); toast('Đã lưu số dư đầu kỳ'); });
+if (isAdmin) { const o = await api('/api/cash/opening').catch(() => null); $('#oAt').value = o?.as_of ?? today; $('#oTm').value = o?.tien_mat ?? 0; $('#oCk').value = o?.chuyen_khoan ?? 0; }
+
+document.querySelector('.tabs').addEventListener('click', e => {
+  const t = e.target.dataset.tab; if (!t) return;
+  document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b === e.target));
+  for (const id of ['so', 'flow', 'cfg']) $('#' + id).hidden = id !== t;
+  if (t === 'flow') loadFlow();
+});
+
+await loadCats(); load();
+enableBulkDelete({ tbody: '#list', idOf: tr => tr.dataset.id, nameOf: tr => tr.cells[1]?.innerText, endpoint: '/api/cash-entries/delete', noun: 'phiếu thu chi', me, onDone: load,
+  hint: 'Chỉ xóa phiếu lập tay; tiền do hệ thống tự ghi đi theo đơn hàng / đơn nhập.' });
+</script>
+</body>
+</html>

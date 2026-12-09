@@ -134,3 +134,98 @@ body[data-view=shop] .v-shop, body[data-view=cart] .v-cart, body[data-view=profi
 }
 body:not([data-view=shop]):not([data-view=cart]) .s-side { display: none; }
 @media (min-width: 1181px) { body[data-view=profile] .s-layout { grid-template-columns: minmax(0, 1fr) 370px; } }
+
+/* =====================================================================
+   V10 — CHI NHÁNH ORDER: chế độ tối (kính mờ trên nền nâu đen), vẫn là màu thương hiệu Kẻng BBQ.
+   Tất cả nằm trong body.shop nên web quản trị không bị ảnh hưởng.
+   ===================================================================== */
+body.shop {
+  color-scheme: dark;
+  --bg: #150f0b; --card: rgba(255, 255, 255, .055); --fill: rgba(255, 255, 255, .07); --text: #f4eadf; --muted: #b5a08d; --line: rgba(255, 255, 255, .1);
+  --brand: #e9a766; --brand-weak: rgba(224, 138, 60, .16);
+  --brown-50: rgba(255, 255, 255, .05); --brown-100: rgba(255, 255, 255, .08); --brown-200: rgba(255, 255, 255, .14); --brown-300: rgba(255, 255, 255, .26);
+  --brown-700: #e8d5c4; --brown-800: #f6e9dc; --brown-900: #fff4ea;
+  --shadow: inset 0 1px 0 rgba(255, 255, 255, .07), 0 18px 40px -22px rgba(0, 0, 0, .85);
+  --shadow-lg: 0 24px 60px -20px rgba(0, 0, 0, .8);
+  --glass-btn: linear-gradient(180deg, rgba(255, 255, 255, .16), rgba(255, 255, 255, .05));
+  --glass-btn-hover: linear-gradient(180deg, rgba(255, 255, 255, .22), rgba(255, 255, 255, .09));
+  --glass-line: rgba(255, 255, 255, .17); --glass-hi: rgba(255, 255, 255, .24); --glass-shadow: 0 10px 22px -12px rgba(0, 0, 0, .8);
+  background: radial-gradient(900px 520px at 92% -8%, rgba(224, 138, 60, .22), transparent 60%), radial-gradient(800px 520px at -8% 108%, rgba(139, 94, 60, .26), transparent 60%), #150f0b;
+  background-attachment: fixed; color: var(--text);
+}
+/* thẻ kính */
+body.shop .card, body.shop .s-side, body.shop .pc, body.shop .oc, body.shop .tile, body.shop .promo + * .card {
+  background: linear-gradient(180deg, rgba(255, 255, 255, .095), rgba(255, 255, 255, .035)); border: 1px solid rgba(255, 255, 255, .12);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3); backdrop-filter: blur(16px) saturate(1.3); }
+body.shop .oc { box-shadow: var(--shadow); } body.shop .oc:hover, body.shop .oc.on { border-color: rgba(224, 138, 60, .6); }
+body.shop .pc.in { border-color: rgba(224, 138, 60, .7); box-shadow: 0 0 0 1px rgba(224, 138, 60, .25), var(--shadow); }
+body.shop .pc .art, body.shop .ci .art { background: radial-gradient(circle at 30% 22%, rgba(255, 255, 255, .2), rgba(255, 255, 255, .03) 70%); border: 1px solid rgba(255, 255, 255, .08); color: #f0c9a4; }
+body.shop .pc .art .gi { font-size: 2.1rem; } body.shop .ci .art .gi { font-size: 1.05rem; }
+body.shop .pc .art .tag { background: linear-gradient(180deg, #ef9c4f, var(--flame-700)); color: #fff; }
+body.shop .tg { background: rgba(224, 138, 60, .18); color: #ffc48f; border: 1px solid rgba(224, 138, 60, .3); }
+body.shop .pc .pr b, body.shop .sec-h h2 { color: #fff4ea; }
+body.shop .shipbox { border: 1px solid rgba(255, 255, 255, .1); }
+body.shop .sum-row.total { color: #fff4ea; border-top-color: rgba(255, 255, 255, .22); }
+
+/* đầu trang: nâu thương hiệu, đậm dần xuống đáy */
+body.shop .s-top { background: linear-gradient(135deg, #7d5439 0%, #4c382a 45%, #1f160f 100%); border-bottom: 1px solid rgba(255, 255, 255, .1); box-shadow: 0 20px 50px -30px rgba(0, 0, 0, .9); }
+body.shop .s-nav a, body.shop .s-nav button { box-shadow: none; }
+body.shop .s-nav .cart-link { background: linear-gradient(180deg, #fff3e6, var(--cream)); color: #33261b; box-shadow: inset 0 1px 0 #fff, 0 8px 18px -10px rgba(0, 0, 0, .7); }
+body.shop .s-nav .cart-link:hover { background: #fff; color: #33261b; }
+body.shop .s-nav .cart-link .i { vertical-align: -.22em; }
+body.shop .s-search input { background-repeat: no-repeat; background-position: 16px center; background-color: rgba(255, 255, 255, .1); color: #fff; border: 1px solid rgba(255, 255, 255, .22); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%23f0c9a4' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='9' cy='9' r='6.5'/%3E%3Cpath d='M14 14l4.5 4.5'/%3E%3C/svg%3E"); }
+body.shop .s-search input::placeholder { color: rgba(244, 234, 223, .6); }
+body.shop .s-search input:focus { background-color: rgba(255, 255, 255, .16); border-color: var(--flame); }
+
+/* ô nhập, chọn */
+body.shop input, body.shop select, body.shop textarea { background-image: none; background-color: rgba(255, 255, 255, .06); color: var(--text); border: 1px solid rgba(255, 255, 255, .13); box-shadow: inset 0 1px 2px rgba(0, 0, 0, .35); }
+body.shop input:hover, body.shop select:hover, body.shop textarea:hover { border-color: rgba(255, 255, 255, .26); }
+body.shop input:focus, body.shop select:focus, body.shop textarea:focus { background-color: rgba(255, 255, 255, .1); border-color: var(--flame); box-shadow: 0 0 0 4px rgba(224, 138, 60, .18); }
+body.shop input::placeholder, body.shop textarea::placeholder { color: #8d7a6a; }
+body.shop select option { background: #231a13; color: var(--text); }
+body.shop input:-webkit-autofill { -webkit-text-fill-color: var(--text); box-shadow: 0 0 0 40px #2a1f17 inset; }
+
+/* nút */
+body.shop button.danger { background: linear-gradient(180deg, rgba(180, 55, 43, .3), rgba(180, 55, 43, .14)); color: #ffa79c; border-color: rgba(255, 120, 105, .35); }
+body.shop button.danger:hover { background: linear-gradient(180deg, rgba(180, 55, 43, .42), rgba(180, 55, 43, .2)); }
+body.shop .step button.plus { background: linear-gradient(180deg, rgba(255, 255, 255, .3), rgba(255, 255, 255, .02)), var(--grad-btn); color: #fff; }
+body.shop .s-side button { color: var(--text); } body.shop .s-side button:hover { background: rgba(255, 255, 255, .08); }
+body.shop .s-side button .gi { font-size: .78rem; color: #f0c9a4; }
+body.shop .s-side button.on { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35), 0 10px 22px -12px rgba(0, 0, 0, .9); }
+body.shop .s-side button.on .gi { color: #fff; }
+body.shop .chips button { color: var(--text); }
+body.shop .chips button i { background: linear-gradient(180deg, rgba(255, 255, 255, .15), rgba(255, 255, 255, .04)); border: 1px solid rgba(255, 255, 255, .15); color: #f0c9a4;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 8px 18px -10px rgba(0, 0, 0, .8); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+body.shop .chips button.on i { background: linear-gradient(180deg, rgba(255, 255, 255, .3), rgba(255, 255, 255, 0) 55%), var(--grad-btn); color: #fff; border-color: rgba(255, 255, 255, .28); }
+.chips button i .gi { width: auto; height: auto; font-size: 1.45rem; background: none; border: 0; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; overflow: visible; }
+.chips button i .gi::before, .chips button i .gi::after { display: none; }
+.promo i { display: block; }
+.promo i .gi { font-size: 2.3rem; color: #fff; }
+.promo .p1 { background: linear-gradient(135deg, #9a6a45 0%, #5c4331 55%, #2a1e15 100%); border: 1px solid rgba(255, 255, 255, .14); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .2), var(--shadow); }
+.promo .p2 { background: linear-gradient(135deg, #ef9c4f, #a85219); border: 1px solid rgba(255, 255, 255, .2); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3), var(--shadow); }
+.empty-cart i .gi { font-size: 1.6rem; color: #f0c9a4; }
+.sec-h h2 .gi { font-size: .75em; color: #f0c9a4; margin-right: 4px; }
+
+/* bảng, nhãn trạng thái, hộp thoại */
+body.shop th { background: rgba(255, 255, 255, .06); color: var(--muted); }
+body.shop tr.changed td { background: rgba(224, 138, 60, .14); }
+body.shop .badge { background: rgba(255, 255, 255, .1); color: #e8d5c4; border-color: rgba(255, 255, 255, .1); }
+body.shop .badge.cho_xac_nhan, body.shop .badge.warn { background: rgba(224, 138, 60, .2); color: #ffc48f; }
+body.shop .badge.da_xac_nhan { background: rgba(80, 130, 220, .22); color: #a9c6ff; }
+body.shop .badge.dang_giao { background: rgba(150, 110, 220, .22); color: #d3bcff; }
+body.shop .badge.da_giao, body.shop .badge.hoan_thanh, body.shop .badge.ok { background: rgba(70, 170, 95, .22); color: #8fe0a2; }
+body.shop .badge.da_huy, body.shop .badge.bad { background: rgba(200, 70, 55, .25); color: #ffa79c; }
+body.shop .plus { color: #8fe0a2; } body.shop .minus { color: #ff9d92; }
+body.shop dialog { background: rgba(33, 25, 18, .94); color: var(--text); border: 1px solid rgba(255, 255, 255, .14); }
+body.shop #toast { background: rgba(43, 32, 24, .92); }
+body.shop .steps div::before { background: rgba(255, 255, 255, .14); }
+body.shop .tabbar .count { border-color: #2b2018; }
+body.shop .s-nav .on { background: linear-gradient(180deg, rgba(255, 255, 255, .24), rgba(255, 255, 255, .1)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .3); }
+body.shop hr { border-color: var(--line); }
+body.shop ::selection { background: rgba(224, 138, 60, .45); }
+
+/* trang đăng nhập khách (cùng chế độ tối) */
+body.auth.shop .auth-pane { background: transparent; }
+body.auth.shop .auth-hero { background: linear-gradient(135deg, #7d5439 0%, #4c382a 45%, #1f160f 100%); }

@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tồn kho tổng · TỔNG KHO</title>
+<link rel="icon" href="/logo.png">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .rp { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .95rem; }
+  .rp th, .rp td { border-bottom: 1px solid #eadfd2; border-right: 1px solid #f1e8dd; padding: 7px 10px; white-space: nowrap; }
+  .rp thead th { text-align: center; font-weight: 700; vertical-align: middle; height: 46px; color: #fff; font-size: .85rem; }
+  .rp thead th.title { background: #5b3a29; font-size: 1.1rem; letter-spacing: .04em; border-top-left-radius: 12px; }
+  .rp td.n { text-align: right; font-variant-numeric: tabular-nums; } .rp td.c { text-align: center; } .rp td.b { font-weight: 600; }
+  .rp thead th.c-g1 { background: #5e8c61; } .rp thead th.c-r { background: #b5593f; } .rp thead th.c-g2 { background: #8a6f52; } .rp thead th.c-o { background: #c98a2b; } .rp thead th.c-b { background: #3f6e8c; } .rp thead th.c-d { background: #9a9086; }
+  .rp tbody td.c-y { background: #fbf6ef; } .rp tbody td.c-g1 { background: #f1f7f1; } .rp tbody td.c-r { background: #fcf1ee; } .rp tbody td.c-g2 { background: #f6f0e8; } .rp tbody td.c-o { background: #fcf4e4; } .rp tbody td.c-b { background: #edf3f7; } .rp tbody td.c-d { background: #f7f5f2; }
+  .rp tbody tr.grp td { background: #eadbc8; color: #4a2f20; font-weight: 700; border-top: 2px solid #c9ad8f; } .rp tbody tr.grp td.n { text-align: right; }
+  .rp tbody tr:not(.grp):hover td { filter: brightness(.97); }
+  .rp tfoot td { background: #5b3a29; color: #fff; font-weight: 700; text-align: right; } .rp tfoot td.l { padding-right: 14px; }
+  .presets button { margin: 2px 4px 2px 0; }
+  .zero { color: #b3a89d; }
+</style>
+</head>
+<body>
+<main>
+  <div class="page-head"><h1>Tồn kho tổng</h1><span class="muted" id="range"></span></div>
+
+  <section class="card">
+    <div class="row" style="align-items:flex-end">
+      <div><label for="from">Từ ngày</label><input id="from" type="date"></div>
+      <div><label for="to">Đến ngày</label><input id="to" type="date"></div>
+      <div><label for="cat">Phân loại</label><select id="cat"><option value="">Tất cả</option><option value="0">Chưa phân loại</option></select></div>
+      <div style="flex:2"><label for="q">Tìm sản phẩm</label><input id="q" placeholder="Tên hoặc mã…"></div>
+    </div>
+    <div class="presets" style="margin-top:8px"><span class="muted">Chọn nhanh: </span>
+      <button type="button" data-p="month">Tháng này</button><button type="button" data-p="lastmonth">Tháng trước</button><button type="button" data-p="quarter">Quý này</button><button type="button" data-p="year">Năm nay</button><button type="button" data-p="all">Từ đầu đến nay</button></div>
+    <div class="row" style="align-items:center;margin-top:8px">
+      <label class="check" style="margin:0"><input type="checkbox" id="detail"> Hiện chi tiết nhập / xuất theo từng loại</label>
+      <span style="flex:1"></span>
+      <button id="xlsx" class="primary">⬇️ Excel (.xlsx) đúng mẫu</button><button id="csv">⬇️ CSV</button>
+    </div>
+  </section>
+
+  <section class="card" style="overflow-x:auto">
+    <table class="rp" id="tb"><thead id="head"></thead><tbody id="body"></tbody><tfoot id="foot"></tfoot></table>
+    <p class="muted" id="count"></p>
+  </section>
+
+  <section class="card">
+    <h2>Cách tính</h2>
+    <ul>
+      <li><b>NHẬP</b> = tổng số lượng tăng kho trong kỳ (nhập từ nhà cung cấp, khách trả hàng, hoàn kho khi hủy / xóa đơn, kiểm kho tăng). <b>XUẤT</b> = tổng số lượng giảm kho (bán quầy, đơn online, hủy hàng, trả nhà cung cấp, kiểm kho giảm). Bật "Hiện chi tiết" để xem từng loại.</li>
+      <li><b>TỒN ĐẦU</b> = số lượng còn lại tại <u>đầu ngày "Từ ngày"</u>. <b>SL TỒN (Auto)</b> = Tồn đầu + Nhập − Xuất = số lượng tại <u>cuối ngày "Đến ngày"</u>. Chọn "Từ đầu đến nay" thì tồn đầu = 0 và SL tồn = tồn kho hiện tại.</li>
+      <li><b>TỔNG TIỀN</b> = số lượng × đơn giá tồn. Đơn giá tồn là <b>giá nhập bình quân gia quyền</b> của mọi lần nhập kho từ đầu đến thời điểm chốt (đầu kỳ cho Tồn đầu, cuối kỳ cho Tồn kho); sản phẩm chưa có lần nhập nào thì dùng giá vốn hiện tại. Vì vậy đơn giá tồn đầu và tồn cuối có thể khác nhau.</li>
+      <li>Số liệu dựng lại từ sổ kho nên xem được cho bất kỳ khoảng ngày nào trong quá khứ. Sản phẩm đang bán luôn hiện; sản phẩm ngừng bán chỉ hiện khi có tồn hoặc phát sinh trong kỳ.</li>
+    </ul>
+  </section>
+</main>
+<script type="module">
+import { $, api, vnd, esc, toast, safe, initPage } from '/app.js';
+import { buildReportXlsx, buildCsv } from '/xlsx-lite.js';
+await initPage();
+const vnDay = d => new Date(d).toLocaleDateString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' });
+const today = vnDay(Date.now());
+const ymd = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+const [Y, M] = [Number(today.slice(0, 4)), Number(today.slice(5, 7))];
+$('#from').value = ymd(Y, M, 1); $('#to').value = today;
+document.querySelector('.presets').onclick = e => {
+  const p = e.target.dataset.p; if (!p) return;
+  if (p === 'month') { $('#from').value = ymd(Y, M, 1); $('#to').value = today; }
+  if (p === 'lastmonth') { const py = M === 1 ? Y - 1 : Y, pm = M === 1 ? 12 : M - 1; $('#from').value = ymd(py, pm, 1); $('#to').value = ymd(py, pm, new Date(py, pm, 0).getDate()); }
+  if (p === 'quarter') { $('#from').value = ymd(Y, Math.floor((M - 1) / 3) * 3 + 1, 1); $('#to').value = today; }
+  if (p === 'year') { $('#from').value = ymd(Y, 1, 1); $('#to').value = today; }
+  if (p === 'all') { $('#from').value = ''; $('#to').value = today; }
+  load();
+};
+const cats = await api('/api/categories');
+$('#cat').insertAdjacentHTML('beforeend', cats.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join(''));
+
+// Cột theo đúng mẫu: 4 cột đầu dưới tiêu đề BÁO CÁO TỒN KHO, rồi NHẬP / XUẤT / TỒN ĐẦU / TỔNG TIỀN TỒN ĐẦU / SL TỒN / TỔNG TIỀN TỒN KHO.
+const MAIN = [
+  { key: 'nhap', label: 'NHẬP', kind: 'qty', fill: '5E8C61', light: 'F1F7F1', cls: 'c-g1' }, { key: 'xuat', label: 'XUẤT', kind: 'qty', fill: 'B5593F', light: 'FCF1EE', cls: 'c-r' },
+  { key: 'ton_dau', label: 'TỒN ĐẦU', kind: 'qty', fill: '8A6F52', light: 'F6F0E8', cls: 'c-g2' }, { key: 'gia_tri_ton_dau', label: 'TỔNG TIỀN TỒN ĐẦU', kind: 'money', fill: '8A6F52', light: 'F6F0E8', cls: 'c-g2' },
+  { key: 'ton_cuoi', label: 'SL TỒN (Auto)', kind: 'qty', fill: 'C98A2B', light: 'FCF4E4', cls: 'c-o' }, { key: 'gia_tri_ton_cuoi', label: 'TỔNG TIỀN TỒN KHO', kind: 'money', fill: '3F6E8C', light: 'EDF3F7', cls: 'c-b' }];
+const DETAIL = [['nhap_kho', 'Nhập kho (NCC)'], ['khach_tra', 'Khách trả hàng'], ['hoan_kho_don', 'Hoàn kho (hủy/xóa đơn)'], ['kiem_kho_tang', 'Kiểm kho tăng'], ['ban_quay', 'Bán tại quầy'], ['don_online', 'Xuất đơn online'], ['huy_hang', 'Hủy hàng'], ['tra_ncc', 'Trả nhà cung cấp'], ['kiem_kho_giam', 'Kiểm kho giảm']]
+  .map(([key, label]) => ({ key, label, kind: 'qty', fill: '9A9086', light: 'F7F5F2', cls: 'c-d' }));
+const FIRST = [{ key: 'stt', label: 'STT', kind: 'stt', fill: '7A4E32', light: 'FBF6EF', bold: true, width: 6 }, { key: 'sku', label: 'Mã', kind: 'text', fill: '7A4E32', light: 'FBF6EF', bold: true, width: 12 },
+  { key: 'ten', label: 'Tên sản phẩm', kind: 'text', fill: '7A4E32', light: 'FBF6EF', bold: true, width: 28 }, { key: 'don_vi', label: 'ĐVT', kind: 'text', fill: '7A4E32', light: 'FBF6EF', bold: true, width: 9 }];
+const columns = () => [...FIRST, ...MAIN, ...($('#detail').checked ? DETAIL : [])].map(c => ({ width: c.kind === 'money' ? 20 : 13, ...c }));
+// Chia theo phân loại (data.rows đã xếp sẵn theo phân loại): mỗi nhóm có dòng đầu nhóm kèm cộng dồn.
+const grouped = () => {
+  const keys = [...MAIN, ...DETAIL].map(c => c.key), out = []; let cur = null;
+  for (const r of data.rows) {
+    const g = r.phan_loai || 'Chưa phân loại';
+    if (!cur || cur.g !== g) { cur = { g, rows: [], sum: Object.fromEntries(keys.map(k => [k, 0])) }; out.push(cur); }
+    cur.rows.push(r); keys.forEach(k => { cur.sum[k] += Number(r[k]) || 0; });
+  }
+  return out;
+};
+const fmtQ = n => Number(n).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
+let data = null;
+
+const render = () => {
+  if (!data) return;
+  const cols = columns(), lbl = k => `${$('#from').value || 'đầu'} → ${$('#to').value}`;
+  $('#head').innerHTML = `<tr><th class="title" colspan="4">BÁO CÁO TỒN KHO</th>${cols.slice(4).map(c => `<th class="${c.cls}">${esc(c.label)}</th>`).join('')}</tr>`;
+  let n = 0;
+  $('#body').innerHTML = grouped().map(G => `<tr class="grp"><td colspan="4">${esc(G.g)} <span style="font-weight:400">· ${G.rows.length} sản phẩm</span></td>${cols.slice(4).map(c => `<td class="n">${c.kind === 'money' ? vnd(G.sum[c.key]) : fmtQ(G.sum[c.key])}</td>`).join('')}</tr>` +
+    G.rows.map(r => `<tr><td class="c c-y b">${++n}</td><td class="c-y b">${esc(r.sku)}</td><td class="c-y b">${esc(r.ten)}</td><td class="c-y">${esc(r.don_vi)}</td>${cols.slice(4).map(c =>
+      `<td class="n ${c.cls} ${Number(r[c.key]) === 0 ? 'zero' : ''}">${c.kind === 'money' ? vnd(r[c.key]) : fmtQ(r[c.key])}</td>`).join('')}</tr>`).join('')).join('') || `<tr><td colspan="${cols.length}" class="empty">Không có sản phẩm</td></tr>`;
+  $('#foot').innerHTML = data.rows.length ? `<tr><td class="l" colspan="4">TỔNG CỘNG</td>${cols.slice(4).map(c => `<td>${c.kind === 'money' ? vnd(data.totals[c.key]) : fmtQ(data.totals[c.key])}</td>`).join('')}</tr>` : '';
+  $('#range').textContent = `Kỳ ${data.from_open ? 'từ đầu' : data.from} → ${data.to}`;
+  $('#count').textContent = `${data.rows.length} sản phẩm`;
+};
+const load = safe(async () => {
+  const p = new URLSearchParams({ from: $('#from').value, to: $('#to').value, category: $('#cat').value, q: $('#q').value });
+  data = await api('/api/stock/report?' + p); render();
+});
+['from', 'to', 'cat'].forEach(id => ($('#' + id).onchange = load)); $('#detail').onchange = render;
+let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
+
+const dl = (blob, name) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
+const fname = ext => `keng-bbq_ton-kho_${data.from_open ? 'tu-dau' : data.from}_${data.to}.${ext}`;
+$('#xlsx').onclick = safe(async () => {
+  if (!data) return;
+  const rows = grouped().flatMap(G => [{ _group: `${G.g} (${G.rows.length} sản phẩm)`, ...G.sum }, ...G.rows]);
+  const notes = [['BÁO CÁO TỒN KHO · Kẻng BBQ'], ['Kỳ báo cáo', `${data.from_open ? 'Từ đầu' : data.from} đến ${data.to}`], ['Xuất lúc (giờ Việt Nam)', new Date().toLocaleString('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh' })], [],
+    ['NHẬP', 'Tổng số lượng tăng kho trong kỳ: nhập từ nhà cung cấp + khách trả hàng + hoàn kho khi hủy / xóa đơn + kiểm kho tăng.'], ['XUẤT', 'Tổng số lượng giảm kho trong kỳ: bán quầy + xuất đơn online + hủy hàng + trả nhà cung cấp + kiểm kho giảm.'],
+    ['TỒN ĐẦU', 'Số lượng còn lại tại đầu ngày "Từ ngày" = SL tồn − nhập + xuất.'], ['SL TỒN (Auto)', 'Tồn đầu + Nhập − Xuất = số lượng tại cuối ngày "Đến ngày".'],
+    ['TỔNG TIỀN', 'Số lượng × đơn giá tồn. Đơn giá tồn = giá nhập bình quân gia quyền của mọi lần nhập kho từ đầu đến thời điểm chốt (đầu kỳ cho tồn đầu, cuối kỳ cho tồn kho); chưa có lần nhập thì dùng giá vốn hiện tại.'],
+    ['Đơn giá tồn đầu / cuối', 'Có trong file CSV và trong mục "Xuất dữ liệu" (hạng mục TH_Ton_kho_tong) để đối chiếu.'], ['Đơn vị tiền', 'VND (đ).']];
+  dl(new Blob([buildReportXlsx({ sheetName: 'Bao_cao_ton_kho', title: 'BÁO CÁO TỒN KHO', titleSpan: 4, columns: columns(), rows, totals: data.totals, notes })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fname('xlsx'));
+  toast('Đã tải file Excel báo cáo tồn kho');
+});
+$('#csv').onclick = safe(async () => {
+  if (!data) return;
+  const extra = [['don_gia_ton_dau', 'Đơn giá tồn đầu'], ['don_gia_ton_cuoi', 'Đơn giá tồn cuối']];
+  const cols = [{ key: 'stt', label: 'STT', type: 'int' }, { key: 'sku', label: 'Mã', type: 'text' }, { key: 'ten', label: 'Tên sản phẩm', type: 'text' }, { key: 'don_vi', label: 'ĐVT', type: 'text' }, { key: 'phan_loai', label: 'Phân loại', type: 'text' },
+    ...MAIN.slice(0, 4).map(c => ({ key: c.key, label: c.label, type: c.kind === 'money' ? 'money' : 'int' })), ...extra.slice(0, 1).map(([key, label]) => ({ key, label, type: 'money' })),
+    ...MAIN.slice(4).map(c => ({ key: c.key, label: c.label, type: c.kind === 'money' ? 'money' : 'int' })), ...extra.slice(1).map(([key, label]) => ({ key, label, type: 'money' })), ...DETAIL.map(c => ({ key: c.key, label: c.label, type: 'int' }))];
+  const rows = data.rows.map((r, i) => cols.map(c => (c.key === 'stt' ? i + 1 : r[c.key] ?? null)));
+  dl(new Blob([buildCsv(cols, cols.map(c => c.label), rows)], { type: 'text/csv;charset=utf-8' }), fname('csv')); toast('Đã tải file CSV báo cáo tồn kho');
+});
+load();
+</script>
+</body>
+</html>

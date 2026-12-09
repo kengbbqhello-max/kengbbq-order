@@ -1,14 +1,14 @@
 // Khung chung của CHI NHÁNH ORDER: logo + menu trên máy tính, thanh tab dưới trên điện thoại.
-import { $, api } from '/app.js';
+import { $, api, ic, gi } from '/app.js';
 
 export const SHOP_NAME = 'CHI NHÁNH ORDER';
 export const cartCount = () => JSON.parse(localStorage.getItem('cart') || '[]').reduce((s, [, q]) => s + q, 0);
 
 const ITEMS = [ // [đường dẫn, biểu tượng, tên, mã màn hình]
-  ['/', '🏠', 'Đặt hàng', 'shop'],
-  ['/#cart', '🛒', 'Giỏ hàng', 'cart'],
-  ['/don.html', '📋', 'Đơn của tôi', 'orders'],
-  ['/#profile', '👤', 'Tài khoản', 'profile'],
+  ['/', 'home', 'Đặt hàng', 'shop'],
+  ['/#cart', 'cart', 'Giỏ hàng', 'cart'],
+  ['/don.html', 'clipboard', 'Đơn của tôi', 'orders'],
+  ['/#profile', 'user', 'Tài khoản', 'profile'],
 ];
 
 // Vẽ thanh trên (vào #sbar) và thanh tab dưới; gọi lại khi đổi màn hình hoặc giỏ hàng thay đổi.
@@ -17,13 +17,13 @@ export function renderNav(active) {
   $('#sbar').innerHTML = `<a class="brand" href="/"><img src="/logo.png" alt="Logo Kẻng BBQ"><span><b>${SHOP_NAME}</b><small>Kẻng BBQ · đặt hàng từ tổng kho</small></span></a>
     <nav class="s-nav" aria-label="Menu">
       ${ITEMS.filter(i => i[3] !== 'cart').map(([href, , label, key]) => `<a href="${href}" class="${key === active ? 'on' : ''}">${label}</a>`).join('')}
-      <a href="/#cart" class="cart-link">🛒 Giỏ hàng ${badge}</a>
+      <a href="/#cart" class="cart-link">${ic('cart')} Giỏ hàng ${badge}</a>
       <button type="button" data-logout>Thoát</button>
     </nav>`;
   let bar = $('#tabbar');
   if (!bar) { bar = document.createElement('nav'); bar.id = 'tabbar'; bar.className = 'tabbar'; bar.setAttribute('aria-label', 'Menu nhanh'); document.body.append(bar); }
   bar.innerHTML = ITEMS.map(([href, ic, label, key]) => `<a href="${href}" class="${key === active ? 'on' : ''}" ${key === active ? 'aria-current="page"' : ''}>
-    <span class="ic" aria-hidden="true">${ic}${key === 'cart' ? badge : ''}</span><span class="lbl">${label}</span></a>`).join('');
+    <span class="ic">${gi(ic)}${key === 'cart' ? badge : ''}</span><span class="lbl">${label}</span></a>`).join('');
 }
 
 export async function logout() {
