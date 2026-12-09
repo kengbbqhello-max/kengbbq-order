@@ -9,7 +9,7 @@
 <body>
 <main>
   <div class="page-head"><h1>Tài khoản</h1>
-    <div class="tabs" role="tablist"><button class="on" data-tab="staff" role="tab">Nhân sự</button><button data-tab="khach" role="tab">Khách hàng đặt hàng</button></div></div>
+    <div class="tabs" role="tablist"><button class="on" data-tab="staff" role="tab">Nhân sự</button><button data-tab="khach" role="tab">Khách hàng đặt hàng</button><button data-tab="data" role="tab">Dữ liệu</button></div></div>
 
   <section id="staff">
     <form class="card row" id="fStaff">
@@ -44,9 +44,35 @@
       <table><thead><tr><th>Tên đăng nhập</th><th>Khách / cửa hàng</th><th>SĐT · Địa chỉ</th><th>Trạng thái</th><th></th></tr></thead><tbody id="khachList"></tbody></table>
     </div>
   </section>
+  <section id="data" hidden>
+    <div class="card">
+      <h2>💾 Sao lưu dữ liệu</h2>
+      <p class="muted">Tải toàn bộ dữ liệu (sản phẩm, khách, đơn hàng, kho, công nợ…) về máy thành một file. Không gồm mật khẩu. Nên tải định kỳ và <b>trước khi dọn dữ liệu</b>.</p>
+      <button class="primary" id="backupBtn">⬇️ Tải bản sao lưu (JSON)</button>
+    </div>
+    <form class="card" id="fCleanup">
+      <h2>🧹 Dọn dữ liệu thử</h2>
+      <p class="muted">Xóa hàng loạt để làm sạch trước khi bán thật. <b>Không hoàn tác được</b> — hãy tải bản sao lưu ở trên trước. Tài khoản nhân sự không bao giờ bị dọn.</p>
+      <label class="check"><input type="checkbox" name="scope" value="giao_dich"> <b>Giao dịch</b>: toàn bộ đơn hàng, đơn nhập, thanh toán, trả hàng, lịch sử kho, lô hàng (tồn kho về 0)</label>
+      <label class="check"><input type="checkbox" name="scope" value="san_pham"> <b>Sản phẩm + phân loại</b> (cần chọn cả "Giao dịch" nếu đã có đơn / nhập kho)</label>
+      <label class="check"><input type="checkbox" name="scope" value="khach"> <b>Khách hàng</b> (cả tài khoản đặt hàng; đơn còn lại giữ tên khách)</label>
+      <label class="check"><input type="checkbox" name="scope" value="ncc"> <b>Nhà cung cấp</b></label>
+      <div class="row" style="margin-top:10px">
+        <div><label for="cleanConfirm">Gõ chữ <b>XOA</b> (viết hoa) để xác nhận</label><input id="cleanConfirm" autocomplete="off" placeholder="XOA"></div>
+        <div style="flex:0 0 auto"><button class="danger" id="cleanBtn" disabled>🧹 Dọn dữ liệu đã chọn</button></div>
+      </div>
+      <p id="cleanResult" class="muted"></p>
+    </form>
+    <div class="card" style="overflow-x:auto">
+      <h2>📜 Nhật ký xóa</h2>
+      <p class="muted">Ai xóa gì, lúc nào (200 lần gần nhất). Bấm "Xem nội dung" để xem lại thông tin đã xóa, dùng khi cần khôi phục bằng tay.</p>
+      <table><thead><tr><th>Thời gian</th><th>Người thực hiện</th><th>Loại</th><th>Nội dung</th><th></th></tr></thead><tbody id="auditList"></tbody></table>
+    </div>
+  </section>
 </main>
+<dialog id="auditDlg"><h2 id="auditTitle"></h2><pre id="auditBody" style="max-height:55vh;overflow:auto;white-space:pre-wrap;font-size:.8rem"></pre><p style="text-align:right"><button type="button" id="auditClose">Đóng</button></p></dialog>
 <script type="module">
-import { $, api, esc, toast, safe, initPage, ROLE } from '/app.js';
+import { $, api, esc, time, toast, safe, initPage, ROLE, enableBulkDelete } from '/app.js';
 const me = await initPage();
 const STAFF_ROLES = { admin: 'Admin', kho: 'Quản lý kho', nhan_vien: 'Nhân viên' };
 let users = [];
@@ -61,7 +87,7 @@ const load = safe(async () => {
     <td>${status(u)}</td><td>${actions(u)}</td></tr>`).join('');
   $('#khachList').innerHTML = users.filter(u => u.role === 'khach').map(u => `<tr><td>${esc(u.username)}</td><td>${esc(u.full_name)}</td>
     <td>${u.phone ? esc(u.phone) : '<span class="muted">chưa có SĐT</span>'}<div class="muted">${esc(u.address) || 'chưa có địa chỉ'}</div></td>
-    <td>${status(u)}</td><td>${actions(u)} <button class="sm" data-edit="${u.id}">Sửa thông tin</button></td></tr>`).join('')
+    <td>${status(u)}${u.has_login ? '' : '<div><span class="badge warn" title="Chưa đăng nhập được web đặt hàng. Bấm Đặt lại mật khẩu">Chưa có mật khẩu</span></div>'}</td><td>${actions(u)} <button class="sm" data-edit="${u.id}">Sửa thông tin</button></td></tr>`).join('')
     || '<tr><td colspan="5" class="empty">Chưa có tài khoản khách</td></tr>';
 });
 const patch = async (id, body, msg) => { await api('/api/users/' + id, { method: 'PATCH', body }); toast(msg); load(); };
@@ -70,7 +96,8 @@ document.querySelector('main').addEventListener('click', safe(async e => {
   const d = e.target.dataset;
   if (d.tab) {
     document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b === e.target));
-    $('#staff').hidden = d.tab !== 'staff'; $('#khach').hidden = d.tab !== 'khach';
+    $('#staff').hidden = d.tab !== 'staff'; $('#khach').hidden = d.tab !== 'khach'; $('#data').hidden = d.tab !== 'data';
+    if (d.tab === 'data') loadAudit();
   }
   if (d.active) await patch(d.active, { active: d.v === '1' }, d.v === '1' ? 'Đã mở khóa' : 'Đã khóa tài khoản');
   if (d.pw) { const pw = prompt('Mật khẩu mới (tối thiểu 6 ký tự):'); if (pw) await patch(d.pw, { password: pw }, 'Đã đặt lại mật khẩu'); }
@@ -94,6 +121,46 @@ $('#fKhach').onsubmit = safe(async e => {
   $('#fKhach').reset(); toast('Đã tạo tài khoản khách'); load();
 });
 load();
+
+// Xóa từng cái / hàng loạt tài khoản (nhân sự và khách).
+const delHint = 'Không xóa được chính bạn hay admin cuối cùng; người đã lập đơn nhập nên Khóa thay vì xóa; khách còn công nợ không xóa được.';
+const idOfUser = tr => { const el = tr.querySelector('[data-role],[data-edit]'); return el && (el.dataset.role || el.dataset.edit); };
+for (const tb of ['#staffList', '#khachList'])
+  enableBulkDelete({ tbody: tb, idOf: idOfUser, nameOf: tr => tr.cells[1]?.innerText, endpoint: '/api/users/delete', noun: 'tài khoản', me, onDone: load, hint: delHint });
+
+// ---- tab Dữ liệu: sao lưu, dọn dữ liệu thử, nhật ký xóa ----
+const ENT = { products: 'Sản phẩm', customers: 'Khách hàng', suppliers: 'Nhà cung cấp', categories: 'Phân loại', orders: 'Đơn hàng', stock_ins: 'Đơn nhập', users: 'Tài khoản', cleanup: 'Dọn dữ liệu' };
+const loadAudit = safe(async () => {
+  const rows = await api('/api/audit-log');
+  $('#auditList').innerHTML = rows.map(r => `<tr><td>${time(r.created_at)}</td><td>${esc(r.user_name || '—')}</td><td>${esc(ENT[r.entity] || r.entity)}</td><td>${esc(r.label)}</td>
+    <td>${r.has_snapshot ? `<button class="sm" data-audit="${r.id}">Xem nội dung</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="empty">Chưa có lần xóa nào</td></tr>';
+});
+$('#auditList').onclick = safe(async e => {
+  const id = e.target.dataset.audit; if (!id) return;
+  const r = await api('/api/audit-log/' + id);
+  $('#auditTitle').textContent = `${ENT[r.entity] || r.entity}: ${r.label}`;
+  $('#auditBody').textContent = JSON.stringify(r.snapshot, null, 2);
+  $('#auditDlg').showModal();
+});
+$('#auditClose').onclick = () => $('#auditDlg').close();
+$('#backupBtn').onclick = safe(async () => {
+  const res = await fetch('/api/admin/export');
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Không tải được bản sao lưu');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(await res.blob());
+  a.download = `sao-luu-keng-bbq-${new Date().toISOString().slice(0, 10)}.json`; a.click(); URL.revokeObjectURL(a.href);
+  toast('Đã tải bản sao lưu');
+});
+const syncCleanup = () => { $('#cleanBtn').disabled = !($('#cleanConfirm').value === 'XOA' && document.querySelector('[name=scope]:checked')); };
+$('#fCleanup').addEventListener('input', syncCleanup);
+$('#fCleanup').onsubmit = safe(async e => {
+  e.preventDefault();
+  const scopes = [...document.querySelectorAll('[name=scope]:checked')].map(c => c.value);
+  if (!confirm('Dọn dữ liệu đã chọn? Việc này KHÔNG hoàn tác được.')) return;
+  const r = await api('/api/admin/cleanup', { method: 'POST', body: { scopes, confirm: $('#cleanConfirm').value } });
+  $('#cleanResult').textContent = 'Đã dọn: ' + Object.entries(r.counts).map(([k, v]) => `${k.replaceAll('_', ' ')} ${v}`).join(', ');
+  $('#cleanConfirm').value = ''; document.querySelectorAll('[name=scope]').forEach(c => (c.checked = false)); syncCleanup();
+  toast('Đã dọn dữ liệu'); loadAudit(); load();
+});
 </script>
 </body>
 </html>

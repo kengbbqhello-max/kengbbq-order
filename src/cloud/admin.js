@@ -3,6 +3,7 @@ import bwipjs from 'bwip-js/browser';
 import { createRouter } from './mini.js';
 import { HttpError, int, str, norm, HASH_SQL } from './util.js';
 import { moveStock, ensureLot, applyOrderStock, buildLines, insertOrder, itemsOf, setupAuth } from './core.js';
+import { registerDeleteRoutes } from './delete.js';
 
 const ROLES = ['admin', 'kho', 'nhan_vien'];          // nhân sự nội bộ: chỉ những vai trò này vào được web quản trị
 const ALL_ROLES = [...ROLES, 'khach'];                 // + tài khoản khách (đăng nhập ở web đặt hàng riêng)
@@ -40,6 +41,8 @@ const vnToday = days => `to_char((now() AT TIME ZONE '${VN}') - interval '${days
 const DEBT_ORDER = "status NOT IN ('cho_xac_nhan','da_huy')";
 const debtOf = `CASE WHEN ${DEBT_ORDER} THEN GREATEST(total - paid, 0) ELSE 0 END`;
 const custDebt = `(SELECT COALESCE(SUM(GREATEST(total - paid, 0)), 0) FROM orders WHERE customer_id = u.id AND ${DEBT_ORDER})`;
+// has_login = 1: đã có mật khẩu đăng nhập web đặt hàng (mật khẩu '!' = chưa được cấp)
+const hasLogin = "CASE WHEN u.password_hash LIKE '$2%' THEN 1 ELSE 0 END";
 const supDebt = '(SELECT COALESCE(SUM(GREATEST(total - paid, 0)), 0) FROM stock_ins WHERE supplier_id = s.id)';
 const userCols = 'id, username, full_name, role, phone, address, active, created_at';
 const prodCols = 'id, sku, barcode, name, unit, price, cost, stock, low_stock, active, updated_at, category_id, sort_order, market_price';
@@ -93,7 +96,7 @@ const insertReturn = (db, kind, { orderId = null, stockInId = null, customerId =
 
 // ---------- khách hàng ----------
 async function getCustomer(db, id) {
-  const c = await db.get(`SELECT u.id, u.username, u.full_name, u.phone, u.address, u.active, u.created_at, ${custDebt} AS debt
+  const c = await db.get(`SELECT u.id, u.username, u.full_name, u.phone, u.address, u.active, u.created_at, ${custDebt} AS debt, ${hasLogin} AS has_login
                           FROM users u WHERE u.id = ? AND u.role = 'khach'`, id);
   if (!c) throw new HttpError(404, 'Không tìm thấy khách hàng');
   return c;
@@ -165,26 +168,43 @@ export function createAdminApp(env = {}) {
     wrongAppMessage: () => `Tài khoản khách hàng đăng nhập ở web đặt hàng: ${shopUrl()}`,
   });
   const needAny = need(...ROLES);
+  registerDeleteRoutes(app, need); // xóa từng cái / hàng loạt, dọn dữ liệu thử, sao lưu, nhật ký (chỉ admin)
 
   // ---------- khách hàng (công nợ, lịch sử mua) ----------
   app.get('/api/customers', need('admin', 'nhan_vien'), async (req, res) => {
     const q = norm(str(req.query.q, 'từ khóa', { max: 100 }));
-    const rows = await req.db.all(`SELECT u.id, u.username, u.full_name, u.phone, u.address, u.active, ${custDebt} AS debt,
+    const rows = await req.db.all(`SELECT u.id, u.username, u.full_name, u.phone, u.address, u.active, ${custDebt} AS debt, ${hasLogin} AS has_login,
                               (SELECT COUNT(*) FROM orders WHERE customer_id = u.id AND status <> 'da_huy') AS orders,
                               (SELECT MAX(created_at) FROM orders WHERE customer_id = u.id) AS last_order
                               FROM users u WHERE u.role = 'khach' ORDER BY debt DESC, u.full_name`);
     res.json(q ? rows.filter(c => norm(`${c.full_name} ${c.phone} ${c.username}`).includes(q)) : rows);
   });
-  // Khách tạo ở đây chưa có mật khẩu đăng nhập. Muốn cho khách đặt online: admin đặt mật khẩu ở trang Tài khoản (tên đăng nhập = mã KH).
+  // Khách tạo ở đây mặc định CHƯA có mật khẩu (password_hash '!'), chưa đăng nhập web đặt hàng được.
+  // Admin điền thêm mật khẩu (≥6 ký tự) lúc tạo, hoặc đặt sau bằng POST /api/customers/:id/password. Tên đăng nhập = mã KH.
   app.post('/api/customers', need('admin', 'nhan_vien'), async (req, res) => {
     const c = custInput(req.body ?? {});
+    const pw = str(req.body?.password, 'mật khẩu', { max: 100 });
+    if (pw && req.user.role !== 'admin') throw new HttpError(403, 'Chỉ admin được đặt mật khẩu đăng nhập cho khách');
+    if (pw && pw.length < 6) throw new HttpError(400, 'Mật khẩu tối thiểu 6 ký tự');
     const id = await req.db.tx(async t => {
-      const id = await t.insert(`INSERT INTO users (username, password_hash, full_name, role, phone, address) VALUES (?, extensions.crypt(?, extensions.gen_salt('bf', 6)), ?, 'khach', ?, ?)`,
-        'tmp-' + crypto.randomUUID(), crypto.randomUUID() + crypto.randomUUID(), c.full_name, c.phone, c.address);
+      const id = pw
+        ? await t.insert(`INSERT INTO users (username, password_hash, full_name, role, phone, address) VALUES (?, ${HASH_SQL}, ?, 'khach', ?, ?)`, 'tmp-' + crypto.randomUUID(), pw, c.full_name, c.phone, c.address)
+        : await t.insert("INSERT INTO users (username, password_hash, full_name, role, phone, address) VALUES (?, '!', ?, 'khach', ?, ?)", 'tmp-' + crypto.randomUUID(), c.full_name, c.phone, c.address);
       await t.run('UPDATE users SET username = ? WHERE id = ?', 'kh' + String(id).padStart(5, '0'), id);
       return id;
     });
     res.status(201).json(await getCustomer(req.db, id));
+  });
+  // Admin đặt / đổi mật khẩu để khách đăng nhập web đặt hàng (các phiên đăng nhập cũ của khách bị hủy).
+  app.post('/api/customers/:id/password', need('admin'), async (req, res) => {
+    const { db } = req, c = await getCustomer(db, int(req.params.id, 'id', 1));
+    const pw = str(req.body?.password, 'mật khẩu', { required: true, max: 100 });
+    if (pw.length < 6) throw new HttpError(400, 'Mật khẩu tối thiểu 6 ký tự');
+    await db.tx(async t => {
+      await t.run(`UPDATE users SET password_hash = ${HASH_SQL} WHERE id = ?`, pw, c.id);
+      await t.run('DELETE FROM sessions WHERE user_id = ?', c.id);
+    });
+    res.json(await getCustomer(db, c.id));
   });
   app.patch('/api/customers/:id', need('admin', 'nhan_vien'), async (req, res) => {
     const { db } = req, id = (await getCustomer(db, int(req.params.id, 'id', 1))).id, c = custInput(req.body ?? {});
@@ -245,7 +265,7 @@ export function createAdminApp(env = {}) {
   });
 
   // ---------- người dùng (admin) ----------
-  app.get('/api/users', need('admin'), async (req, res) => res.json(await req.db.all(`SELECT ${userCols} FROM users ORDER BY role = 'khach', id`)));
+  app.get('/api/users', need('admin'), async (req, res) => res.json(await req.db.all(`SELECT ${userCols}, CASE WHEN password_hash LIKE '$2%' THEN 1 ELSE 0 END AS has_login FROM users ORDER BY role = 'khach', id`)));
 
   app.post('/api/users', need('admin'), async (req, res) => {
     const { db } = req, b = req.body ?? {};

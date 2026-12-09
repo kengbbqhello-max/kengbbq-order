@@ -238,3 +238,83 @@ function wrapScanButton(input) {
   wrap.append(input, b);
   return b;
 }
+
+// ---------- xóa từng cái / hàng loạt (chỉ admin) ----------
+// Gắn ô tích chọn + nút 🗑 vào đầu mỗi dòng của bảng, thanh "Xóa đã chọn", và hộp xác nhận.
+// idOf(tr): lấy id của dòng (null = dòng tiêu đề nhóm / dòng trống, bỏ qua). Giữ ô đã tích khi trang tự làm mới danh sách.
+export function enableBulkDelete({ tbody, idOf, nameOf, endpoint, noun, hint = '', me, onDone }) {
+  if (me?.role !== 'admin') return;
+  const body = $(tbody), table = body.closest('table'), selected = new Set();
+  const nm = tr => String((nameOf ? nameOf(tr) : tr.cells[1]?.innerText.split('\n')[0]) ?? '').trim();
+  table.tHead?.rows[0]?.insertAdjacentHTML('afterbegin', '<th class="sel"><input type="checkbox" data-all aria-label="Chọn tất cả"></th>');
+  const bar = document.createElement('div');
+  bar.className = 'bulk-bar'; bar.hidden = true;
+  bar.innerHTML = '<b data-count></b><button type="button" class="sm danger" data-bulk>🗑 Xóa đã chọn</button><button type="button" class="sm" data-clear>Bỏ chọn</button>';
+  (table.closest('div[style*="overflow"]') || table).before(bar);
+
+  const refresh = () => {
+    bar.hidden = !selected.size; bar.querySelector('[data-count]').textContent = `Đã chọn ${selected.size} ${noun}`;
+    const all = table.tHead?.querySelector('[data-all]'), boxes = [...body.querySelectorAll('td.sel input')];
+    if (all) { all.checked = !!boxes.length && boxes.every(b => b.checked); all.indeterminate = !all.checked && boxes.some(b => b.checked); }
+  };
+  const enhance = () => {
+    for (const tr of body.rows) {
+      if (tr.dataset.sel !== undefined || tr.dataset.skip) continue;
+      const id = idOf(tr);
+      if (!id) { if (tr.cells.length === 1 && tr.cells[0].colSpan > 1) tr.cells[0].colSpan += 1; tr.dataset.skip = '1'; continue; }
+      tr.dataset.sel = id;
+      tr.insertAdjacentHTML('afterbegin', `<td class="sel"><input type="checkbox" aria-label="Chọn dòng" ${selected.has(Number(id)) ? 'checked' : ''}> <button type="button" class="sm danger icon" data-del aria-label="Xóa dòng này" title="Xóa">🗑</button></td>`);
+    }
+    refresh();
+  };
+
+  const ask = ids => {
+    const names = ids.map(id => { const tr = body.querySelector(`tr[data-sel="${id}"]`); return tr ? nm(tr) : '#' + id; });
+    const dlg = document.createElement('dialog');
+    dlg.className = 'del-dlg';
+    dlg.innerHTML = `<h2>Xóa ${ids.length} ${esc(noun)}?</h2>
+      <ul class="del-list">${names.slice(0, 10).map(n => `<li>${esc(n)}</li>`).join('')}${names.length > 10 ? `<li class="muted">… và ${names.length - 10} mục khác</li>` : ''}</ul>
+      <p class="muted">${esc(hint)} Việc xóa <b>không hoàn tác được</b> trong app (có ghi vào Nhật ký xóa). Mục nào không đủ điều kiện sẽ được báo lý do và giữ nguyên.</p>
+      <p class="scan-actions"><button type="button" data-no>Hủy</button><button type="button" class="danger" data-yes>Xóa ${ids.length} ${esc(noun)}</button></p>`;
+    document.body.append(dlg); dlg.showModal();
+    const close = () => { dlg.close(); dlg.remove(); };
+    dlg.querySelector('[data-no]').onclick = close;
+    dlg.addEventListener('cancel', () => setTimeout(() => dlg.remove(), 0));
+    dlg.querySelector('[data-yes]').onclick = safe(async () => {
+      const y = dlg.querySelector('[data-yes]'); y.disabled = true; y.textContent = 'Đang xóa…';
+      try {
+        const r = await api(endpoint, { method: 'POST', body: { ids } });
+        r.deleted.forEach(d => selected.delete(d.id)); refresh();
+        dlg.innerHTML = `<h2>${r.blocked.length ? 'Kết quả xóa' : 'Đã xóa'}</h2><p>✓ Đã xóa <b>${r.deleted.length}</b> ${esc(noun)}.</p>
+          ${r.blocked.length ? `<p><b>Không xóa được ${r.blocked.length}:</b></p><ul class="del-list err">${r.blocked.map(b => `<li><b>${esc(b.name)}</b>: ${esc(b.reason)}</li>`).join('')}</ul>` : ''}
+          <p class="scan-actions"><button type="button" class="primary" data-ok>Đóng</button></p>`;
+        dlg.querySelector('[data-ok]').onclick = close;
+        onDone?.();
+      } catch (e) { close(); throw e; }
+    });
+  };
+
+  // Bắt click ở pha capture để bấm ô tích / nút 🗑 không mở chi tiết dòng.
+  body.addEventListener('click', e => {
+    if (!e.target.closest('td.sel')) return;
+    e.stopPropagation();
+    const del = e.target.closest('[data-del]');
+    if (del) ask([Number(del.closest('tr').dataset.sel)]);
+  }, true);
+  body.addEventListener('change', e => {
+    const cb = e.target.closest('td.sel input'); if (!cb) return;
+    const id = Number(cb.closest('tr').dataset.sel);
+    cb.checked ? selected.add(id) : selected.delete(id); refresh();
+  });
+  table.tHead?.addEventListener('change', e => {
+    if (!e.target.matches('[data-all]')) return;
+    body.querySelectorAll('td.sel input').forEach(cb => { cb.checked = e.target.checked; const id = Number(cb.closest('tr').dataset.sel); e.target.checked ? selected.add(id) : selected.delete(id); });
+    refresh();
+  });
+  bar.onclick = e => {
+    if (e.target.matches('[data-bulk]')) ask([...selected]);
+    if (e.target.matches('[data-clear]')) { selected.clear(); body.querySelectorAll('td.sel input').forEach(c => (c.checked = false)); refresh(); }
+  };
+  new MutationObserver(enhance).observe(body, { childList: true });
+  enhance();
+}

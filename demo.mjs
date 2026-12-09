@@ -23,7 +23,9 @@ const dir = existsSync('data/sao-luu-cloud') ? readdirSync('data/sao-luu-cloud')
 const dataSql = dir && join('data/sao-luu-cloud', dir, '02-du-lieu-thu.sql');
 if (dataSql && existsSync(dataSql)) await pg.exec(readFileSync(dataSql, 'utf8'));
 else await pg.query(`insert into users (username, password_hash, full_name, role) values ('admin', 'x', 'Quản trị viên', 'admin')`);
-await pg.query(`update users set password_hash = extensions.crypt($1, extensions.gen_salt('bf', 4))`, [PW]); // mọi tài khoản demo cùng 1 mật khẩu
+await pg.exec(readFileSync('supabase/04-nhat-ky-xoa.sql', 'utf8')); // nhật ký xóa (+ đánh dấu khách chưa có mật khẩu)
+await pg.query(`update users set password_hash = extensions.crypt($1, extensions.gen_salt('bf', 4)) where username <> 'kengquan10'`, [PW]); // mọi tài khoản demo cùng 1 mật khẩu (trừ kengquan10)
+await pg.query(`update users set password_hash = '!' where username = 'kengquan10'`); // để thấy trạng thái "chưa có mật khẩu" khi thử
 const db = wrapPglite(pg), cache = new Map();
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };

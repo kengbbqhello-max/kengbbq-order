@@ -114,6 +114,7 @@ export function setupAuth(app, { cookie, roles, rememberDays, home, wrongAppMess
   app.post('/api/auth/login', rateLimit(10, 60_000, 'Đăng nhập sai quá nhiều lần, thử lại sau 1 phút'), async (req, res) => {
     const { db } = req, b = req.body ?? {};
     const u = await db.get('SELECT * FROM users WHERE username = ? AND active = 1', str(b.username, 'tên đăng nhập'));
+    if (u?.password_hash === '!') throw new HttpError(401, 'Tài khoản chưa được cấp mật khẩu. Vui lòng liên hệ tổng kho để được cấp.');
     if (!u || !(await checkPassword(db, u, String(b.password ?? '')))) throw new HttpError(401, 'Sai tên đăng nhập hoặc mật khẩu');
     if (!roles.includes(u.role)) throw new HttpError(403, wrongAppMessage(u));
     const remember = b.remember !== false;

@@ -40,8 +40,8 @@
 </dialog>
 
 <script type="module">
-import { $, api, vnd, esc, time, toast, safe, initPage, payBadge } from '/app.js';
-await initPage();
+import { $, api, vnd, esc, time, toast, safe, initPage, payBadge, enableBulkDelete } from '/app.js';
+const me = await initPage();
 const params = new URLSearchParams(location.search);
 let list = [], cur = null, editing = null;
 
@@ -132,6 +132,11 @@ $('#onlyDebt').onchange = load;
 load();
 if (params.get('id')) open(params.get('id'));
 if (params.get('new')) openForm(null);
+
+enableBulkDelete({ tbody: '#list', idOf: tr => tr.dataset.id, nameOf: tr => tr.cells[1]?.querySelector('b')?.innerText,
+  endpoint: '/api/suppliers/delete', noun: 'nhà cung cấp', me,
+  hint: 'Nhà cung cấp còn nợ không xóa được. Đơn nhập cũ vẫn giữ tên nhà cung cấp.',
+  onDone: async () => { await load(); if (cur && !list.some(s => s.id === cur.id)) { cur = null; $('#detail').innerHTML = '<p class="empty">Chọn một nhà cung cấp để xem thông tin, lịch sử nhập hàng và công nợ</p>'; } } });
 </script>
 </body>
 </html>

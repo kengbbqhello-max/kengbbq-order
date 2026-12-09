@@ -3,23 +3,33 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Chạy app (TỔNG KHO + CHI NHÁNH ORDER)",
+      // BẢN MỚI (cloud) chạy thử trên máy: TỔNG KHO http://localhost:3100, ĐẶT HÀNG http://localhost:3101, mật khẩu demo1234.
+      // Dữ liệu nằm trong bộ nhớ, tắt là mất, không đụng web thật.
+      "name": "Demo bản cloud (TỔNG KHO + ĐẶT HÀNG)",
+      "type": "node",
+      "request": "launch",
+      "program": "${workspaceFolder}/demo.mjs",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "serverReadyAction": { "pattern": "TỔNG KHO\s+→\s+(http://localhost:\d+)", "uriFormat": "%s", "action": "openExternally" }
+    },
+    {
+      "name": "Chạy bài test (bản cloud)",
+      "type": "node",
+      "request": "launch",
+      "runtimeArgs": ["--test", "test/cloud.test.js", "test/xoa.test.js"],
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal"
+    },
+    {
+      // Bản cũ chạy trên máy (Node + SQLite), chỉ để dự phòng.
+      "name": "Bản cũ trên máy (SQLite, dự phòng)",
       "type": "node",
       "request": "launch",
       "program": "${workspaceFolder}/server.js",
       "cwd": "${workspaceFolder}",
       "console": "integratedTerminal",
-      // Server chạy xong thì tự mở trang quản trị trong trình duyệt.
-      "serverReadyAction": { "pattern": "Web quản trị \\(nhân sự\\):\\s+(http://\\S+)", "uriFormat": "%s", "action": "openExternally" }
-    },
-    {
-      "name": "Chạy bài test",
-      "type": "node",
-      "request": "launch",
-      "runtimeArgs": ["--test"],
-      "program": "${workspaceFolder}/test/app.test.js",
-      "cwd": "${workspaceFolder}",
-      "console": "integratedTerminal"
+      "serverReadyAction": { "pattern": "Web quản trị \(nhân sự\):\s+(http://\S+)", "uriFormat": "%s", "action": "openExternally" }
     }
   ]
 }

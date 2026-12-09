@@ -64,7 +64,7 @@
   <p style="text-align:right"><button type="button" id="catClose">Đóng</button></p>
 </dialog>
 <script type="module">
-import { $, api, vnd, esc, toast, safe, initPage, refreshAlerts } from '/app.js';
+import { $, api, vnd, esc, toast, safe, initPage, refreshAlerts, enableBulkDelete } from '/app.js';
 const me = await initPage();
 const canEdit = ['admin', 'kho'].includes(me.role);
 if (canEdit) document.querySelectorAll('.editor').forEach(el => (el.hidden = false));
@@ -172,6 +172,14 @@ $('#catList').onclick = safe(async e => {
 await loadCats();
 if (new URLSearchParams(location.search).get('low') === '1') $('#low').checked = true;
 load();
+
+// Xóa từng cái / hàng loạt (admin): sản phẩm chưa có lịch sử, và phân loại.
+enableBulkDelete({ tbody: '#list', idOf: tr => tr.querySelector('[data-edit]')?.dataset.edit, nameOf: tr => tr.cells[3]?.innerText.split('\n')[0],
+  endpoint: '/api/products/delete', noun: 'sản phẩm', me, onDone: () => { load(); loadCats(); },
+  hint: 'Chỉ xóa được sản phẩm chưa có lịch sử nhập / bán; sản phẩm đã dùng nên chuyển sang "Ngừng bán".' });
+enableBulkDelete({ tbody: '#catList', idOf: tr => tr.querySelector('[data-delcat]')?.dataset.delcat, nameOf: tr => tr.cells[1]?.innerText,
+  endpoint: '/api/categories/delete', noun: 'phân loại', me, onDone: () => { loadCats(); load(); },
+  hint: 'Sản phẩm thuộc phân loại sẽ về "Chưa phân loại".' });
 </script>
 </body>
 </html>

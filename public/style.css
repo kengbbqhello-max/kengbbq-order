@@ -202,3 +202,15 @@ dialog::backdrop { background: rgba(36, 26, 18, .55); backdrop-filter: blur(3px)
 @keyframes scanpop { from { transform: scale(.96); opacity: .4; } to { transform: none; opacity: 1; } }
 .scan-actions { display: flex; gap: 8px; }
 .scan-actions button { flex: 1; }
+
+/* Xóa từng cái / hàng loạt */
+th.sel, td.sel { width: 1%; white-space: nowrap; }
+td.sel input[type=checkbox], th.sel input[type=checkbox] { width: 18px; height: 18px; vertical-align: middle; }
+button.icon { padding: 2px 7px; }
+.bulk-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; margin: 0 0 8px; background: #fde8e6; border: 1px solid #f3b9b3; border-radius: 12px; position: sticky; top: 0; z-index: 5; }
+.bulk-bar b { color: #9b1c12; }
+.del-dlg { width: min(520px, 94vw); }
+.del-list { margin: 8px 0; padding-left: 20px; max-height: 40vh; overflow: auto; }
+.del-list.err li { color: #9b1c12; margin-bottom: 4px; }
+label.check { display: flex; gap: 8px; align-items: flex-start; margin: 6px 0; font-weight: 400; }
+label.check input { width: auto; margin-top: 4px; flex: none; }

@@ -52,7 +52,7 @@
 <dialog id="dlg"><div id="detail"></div><p style="text-align:right;margin-bottom:0"><button id="close">Đóng</button></p></dialog>
 <div id="bill"></div>
 <script type="module">
-import { $, api, vnd, esc, time, badge, toast, safe, initPage, BRAND, payBadge } from '/app.js';
+import { $, api, vnd, esc, time, badge, toast, safe, initPage, BRAND, payBadge, enableBulkDelete } from '/app.js';
 const me = await initPage();
 const ACTIONS = {
   da_xac_nhan: [['dang_giao', 'Bắt đầu giao', 'primary'], ['da_giao', 'Đã giao', ''], ['da_huy', 'Hủy đơn (hoàn kho)', 'danger']],
@@ -176,6 +176,9 @@ let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(load, 300); };
 const qid = new URLSearchParams(location.search).get('id'); // mở từ trang Khách hàng
 if (qid) { $('#channel').value = ''; open(qid); }
 load(); setInterval(() => { if (!$('#dlg').open) load(); }, 20000);
+
+enableBulkDelete({ tbody: '#list', idOf: tr => tr.dataset.id, nameOf: tr => tr.cells[1]?.innerText, endpoint: '/api/orders/delete', noun: 'đơn hàng', me, onDone: load,
+  hint: 'Đơn đã bán / đã giao sẽ được HOÀN LẠI tồn kho, và bị bỏ khỏi doanh thu, công nợ, thanh toán.' });
 </script>
 </body>
 </html>

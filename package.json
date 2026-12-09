@@ -11,7 +11,7 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test test/",
-    "test:cloud": "node --test test/cloud.test.js",
+    "test:cloud": "node --test test/cloud.test.js test/xoa.test.js",
     "build:admin": "node build.mjs admin",
     "build:shop": "node build.mjs shop",
     "demo": "node demo.mjs"
