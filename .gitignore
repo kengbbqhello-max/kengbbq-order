@@ -4,3 +4,4 @@ data/
 *.log
 .wrangler/
 dist/
+wrangler.toml

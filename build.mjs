@@ -19,4 +19,16 @@ if (mode === 'admin') {
 }
 // Chỉ những đường dẫn này chạy code (Functions); file tĩnh còn lại (css, js, ảnh) Cloudflare phục vụ thẳng, không tốn lượt chạy.
 writeFileSync('dist/_routes.json', JSON.stringify({ version: 1, include, exclude: [] }, null, 1));
+// Cấu hình Cloudflare nằm trong code (dashboard hay lỗi khi lưu cờ nodejs_compat). Tên project và địa chỉ web khách khác nhau theo web.
+const project = { admin: 'kengbbq-tongkho', shop: 'kengbbq-order' }[mode];
+writeFileSync('wrangler.toml', `# Tạo tự động bởi build.mjs (không sửa tay, không đưa lên GitHub)
+name = "${project}"
+pages_build_output_dir = "dist"
+compatibility_date = "2025-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+APP_MODE = "${mode}"
+SHOP_URL = "https://kengbbq-order.pages.dev"
+`);
 console.log('Đã dựng dist cho', mode);
