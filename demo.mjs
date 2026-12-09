@@ -1,9 +1,12 @@
 // Chạy thử (demo) bản cloud ngay trên máy: npm run demo
 // Dùng ĐÚNG code của web thật (src/cloud) nhưng database là bản sao trong bộ nhớ (PGlite), tắt là mất, không đụng Supabase.
-//   TỔNG KHO:     http://localhost:3100   (admin / demo1234)
-//   ĐẶT HÀNG:     http://localhost:3101   (khách: khachthu / demo1234)
+//   TỔNG KHO:     http://localhost:3100  hoặc https://<IP máy>:3440 (điện thoại)   admin / demo1234
+//   ĐẶT HÀNG:     http://localhost:3101  hoặc https://<IP máy>:3441               khachthu / demo1234
 // Dữ liệu mẫu lấy từ bản sao lưu mới nhất trong data/sao-luu-cloud/ (nếu có), không thì chỉ có tài khoản admin.
 import http from 'node:http';
+import https from 'node:https';
+import os from 'node:os';
+import selfsigned from 'selfsigned';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join, extname } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
@@ -23,7 +26,7 @@ else await pg.query(`insert into users (username, password_hash, full_name, role
 await pg.query(`update users set password_hash = extensions.crypt($1, extensions.gen_salt('bf', 4))`, [PW]); // mọi tài khoản demo cùng 1 mật khẩu
 const db = wrapPglite(pg), cache = new Map();
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
 const serveFile = candidates => {
   const f = candidates.find(c => existsSync(c) && !readdirSafe(c));
   return f ? new Response(readFileSync(f), { headers: { 'content-type': TYPES[extname(f)] || 'application/octet-stream' } }) : new Response('Not found', { status: 404 });
@@ -32,23 +35,35 @@ const readdirSafe = p => { try { return readdirSync(p).length >= 0; } catch { re
 
 const sites = {
   admin: { port: 3100, env: { APP_MODE: 'admin', SHOP_URL: 'http://localhost:3101' }, assets: p =>
-    p === '/vendor/zxing.min.js' ? serveFile(['node_modules/@zxing/library/umd/index.min.js']) : serveFile([`public${p}`, `public${p}.html`]) },
+    p === '/vendor/zxing-wasm-reader.js' ? serveFile(['node_modules/zxing-wasm/dist/iife/reader/index.js'])
+    : p === '/vendor/zxing_reader.wasm' ? serveFile(['node_modules/zxing-wasm/dist/reader/zxing_reader.wasm'])
+    : serveFile([`public${p}`, `public${p}.html`]) },
   shop: { port: 3101, env: { APP_MODE: 'shop' }, assets: p =>
     serveFile(p === '/' ? ['public-shop/index.html'] : [`public-shop${p}`, `public-shop${p}.html`, `public${p}`]) },
 };
 
+// HTTPS tự ký: điện thoại chỉ cho mở camera trên https (hoặc localhost). Lần đầu mở bấm "Nâng cao → Tiếp tục".
+const notAfterDate = new Date(); notAfterDate.setFullYear(notAfterDate.getFullYear() + 1);
+const pems = await selfsigned.generate([{ name: 'commonName', value: 'Demo Keng BBQ' }], { notAfterDate, keySize: 2048 });
+const lan = Object.values(os.networkInterfaces()).flat().find(a => a && a.family === 'IPv4' && !a.internal)?.address || 'localhost';
+
+const makeHandler = (s, scheme) => async (req, res) => {
+  try {
+    const chunks = []; for await (const c of req) chunks.push(c);
+    const request = new Request(`${scheme}://${req.headers.host || 'localhost'}${req.url}`, { method: req.method, headers: req.headers,
+      body: ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks) });
+    const r = await handle(request, { env: s.env, db, cache, assets: q => s.assets(new URL(q.url).pathname) });
+    const headers = {}; r.headers.forEach((v, k) => { if (k !== 'set-cookie') headers[k] = v; });
+    const cookies = r.headers.getSetCookie(); if (cookies.length) headers['set-cookie'] = cookies;
+    res.writeHead(r.status, headers).end(Buffer.from(await r.arrayBuffer()));
+  } catch (e) { console.error(e); res.writeHead(500).end('Lỗi demo'); }
+};
+
 for (const [name, s] of Object.entries(sites)) {
-  http.createServer(async (req, res) => {
-    try {
-      const chunks = []; for await (const c of req) chunks.push(c);
-      const request = new Request(`http://localhost:${s.port}${req.url}`, { method: req.method, headers: req.headers,
-        body: ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks) });
-      const r = await handle(request, { env: s.env, db, cache, assets: q => s.assets(new URL(q.url).pathname) });
-      const headers = {}; r.headers.forEach((v, k) => { if (k !== 'set-cookie') headers[k] = v; });
-      const cookies = r.headers.getSetCookie(); if (cookies.length) headers['set-cookie'] = cookies;
-      res.writeHead(r.status, headers).end(Buffer.from(await r.arrayBuffer()));
-    } catch (e) { console.error(e); res.writeHead(500).end('Lỗi demo'); }
-  }).listen(s.port, '127.0.0.1', () => console.log(`${name === 'admin' ? 'TỔNG KHO ' : 'ĐẶT HÀNG '} → http://localhost:${s.port}`));
+  const label = name === 'admin' ? 'TỔNG KHO' : 'ĐẶT HÀNG';
+  http.createServer(makeHandler(s, 'http')).listen(s.port, '0.0.0.0', () => console.log(`${label}  → http://localhost:${s.port}`));
+  https.createServer({ key: pems.private, cert: pems.cert }, makeHandler(s, 'https')).listen(s.port + 340, '0.0.0.0',
+    () => console.log(`${label}  → https://${lan}:${s.port + 340}   (điện thoại cùng Wi-Fi, thử camera)`));
 }
 console.log(`Demo đang chạy (dữ liệu trong bộ nhớ, tắt là mất). Mật khẩu mọi tài khoản demo: ${PW}`);
 console.log('Tài khoản:', (await pg.query('select username, role from users order by id')).rows.map(u => `${u.username} (${u.role})`).join(', '));

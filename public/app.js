@@ -1,4 +1,5 @@
 // Hàm dùng chung cho mọi trang.
+import { scan } from '/scanner.js';
 export const $ = s => document.querySelector(s);
 export const vnd = n => Number(n || 0).toLocaleString('vi-VN') + ' ₫';
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -26,6 +27,7 @@ export async function api(path, { method = 'GET', body } = {}) {
 }
 
 export function toast(msg, isError = false) {
+  if (scan.say) { if (scan.collect) scan.collect.push([msg, !isError]); else scan.say(msg, !isError); } // đang mở màn quét: hiện trên đó
   let t = $('#toast');
   if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); document.body.append(t); }
   t.textContent = msg; t.className = isError ? 'err' : ''; t.style.display = 'block';
@@ -177,65 +179,30 @@ export const matchProducts = (products, value) => {
 };
 
 // ---------- quét mã vạch bằng camera điện thoại ----------
-let zxing;
-const loadZxing = () => zxing ??= new Promise((ok, fail) => {
-  const s = document.createElement('script');
-  s.src = '/vendor/zxing.min.js';
-  s.onload = () => ok(window.ZXing);
-  s.onerror = () => { zxing = null; fail(new Error('Không tải được bộ quét mã')); };
-  document.head.append(s);
-});
+// ---------- quét mã bằng camera (chi tiết ở /scanner.js) ----------
+const DEBUG = new URLSearchParams(location.search).get('debug') === '1'; // ?debug=1: hiện thời gian đọc / tra mã
 
-// Mở camera, trả về chuỗi mã đọc được (hoặc null nếu đóng).
-// Trình duyệt chỉ cho mở camera trực tiếp trên HTTPS hoặc localhost; qua http://IP-LAN thì chuyển sang chụp ảnh mã.
-export async function scanCode() {
-  const Z = await loadZxing();
-  const F = Z.BarcodeFormat;
-  const reader = new Z.BrowserMultiFormatReader(new Map([[Z.DecodeHintType.POSSIBLE_FORMATS,
-    [F.CODE_128, F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_39, F.QR_CODE]]]), 250);
-  const live = window.isSecureContext && navigator.mediaDevices?.getUserMedia;
-  const dlg = document.createElement('dialog');
-  dlg.className = 'scan-dlg';
-  dlg.innerHTML = `<h2>Quét mã vạch</h2>${live
-    ? '<div class="scan-view"><video playsinline muted></video><i></i></div><p class="muted">Đưa mã vạch vào giữa khung, giữ yên 1–2 giây.</p>'
-    : `<p class="muted">Camera trực tiếp chỉ chạy khi mở web bằng địa chỉ <b>https://</b> (xem màn hình chạy server). Tạm thời chụp ảnh mã vạch:</p>
-       <label class="btn primary" style="width:100%">📷 Chụp ảnh mã vạch<input type="file" accept="image/*" capture="environment" hidden></label>`}
-    <p style="margin-bottom:0"><button type="button" data-close style="width:100%">Đóng</button></p>`;
-  document.body.append(dlg);
-  dlg.showModal();
-  return new Promise(resolve => {
-    let ended = false;
-    const done = code => {
-      if (ended) return; ended = true;
-      reader.reset(); dlg.close(); dlg.remove(); resolve(code);
-    };
-    dlg.querySelector('[data-close]').onclick = () => done(null);
-    dlg.addEventListener('close', () => done(null));
-    if (live) {
-      reader.decodeFromConstraints({ video: { facingMode: 'environment' } }, dlg.querySelector('video'), r => {
-        if (r) { navigator.vibrate?.(80); done(r.getText()); }
-      }).catch(e => { toast('Không mở được camera: ' + (e.message || e.name), true); done(null); });
-    } else {
-      dlg.querySelector('input').onchange = async e => {
-        const f = e.target.files[0]; if (!f) return;
-        const url = URL.createObjectURL(f);
-        try { done((await reader.decodeFromImageUrl(url)).getText()); }
-        catch { toast('Không đọc được mã, hãy chụp gần, đủ sáng và thẳng mã vạch', true); }
-        finally { URL.revokeObjectURL(url); }
-      };
-    }
-  });
+// Quét 1 mã rồi đóng. Trả về chuỗi mã (hoặc null nếu đóng).
+export const scanCode = () => scan({ debug: DEBUG });
+
+// Danh sách sản phẩm giữ sẵn trong máy để tra mã tức thì (không chờ server). Tự làm mới ngầm sau 15 giây.
+let cache = { list: [], at: 0, busy: null };
+const refreshCache = () => (cache.busy ??= api('/api/products').then(l => { cache = { list: l, at: Date.now(), busy: null }; return l; })
+  .catch(() => { cache.busy = null; return cache.list; }));
+export const invalidateProducts = () => { cache.at = 0; };
+
+// Tìm sản phẩm theo mã vạch / SKU ở danh sách trong máy; mã lô (SKU-YYMMDD) hoặc mã lạ thì hỏi server 1 lần.
+export async function lookupFast(code) {
+  const v = String(code).trim(), lc = v.toLowerCase();
+  if (!cache.list.length) await refreshCache(); else if (Date.now() - cache.at > 15_000) refreshCache();
+  const hit = cache.list.find(p => p.barcode === v || p.sku.toLowerCase() === lc);
+  if (hit) return hit;
+  try { return await api('/api/products/lookup/' + encodeURIComponent(v)); } catch { return null; }
 }
 
 // Gắn nút "📷 Quét" cạnh ô nhập. Mặc định: điền mã vào ô rồi giả lập Enter (như máy quét cầm tay).
 export function addScanButton(input, onCode) {
-  const wrap = document.createElement('div');
-  wrap.className = 'scan-wrap';
-  input.replaceWith(wrap);
-  const b = document.createElement('button');
-  b.type = 'button'; b.className = 'scan-btn'; b.textContent = '📷 Quét';
-  b.setAttribute('aria-label', 'Quét mã vạch bằng camera');
-  wrap.append(input, b);
+  const b = wrapScanButton(input);
   b.onclick = safe(async () => {
     const code = await scanCode(); if (!code) return;
     if (onCode) return onCode(code);
@@ -243,4 +210,31 @@ export function addScanButton(input, onCode) {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   });
+}
+
+// Nút quét LIÊN TỤC cho trang bán hàng / nhập hàng: camera giữ mở, mỗi mã gọi onPick(sản phẩm).
+// onPick trả về chuỗi (hiện trên màn quét), false (lỗi, đã toast), hoặc không trả gì (hiện tên sản phẩm).
+export function addProductScan(input, onPick) {
+  const b = wrapScanButton(input);
+  b.onclick = safe(async () => {
+    refreshCache(); // làm mới ngầm ngay khi mở camera
+    await scan({ continuous: true, debug: DEBUG, onCode: async code => {
+      const p = await lookupFast(code);
+      if (!p) return { ok: false, text: `Không có sản phẩm mã ${code}` };
+      const r = onPick(p);
+      return r === false ? { ok: false, text: `${p.name} — không thêm được` } : { ok: true, text: typeof r === 'string' ? r : p.name };
+    } });
+    input.focus();
+  });
+}
+
+function wrapScanButton(input) {
+  const wrap = document.createElement('div');
+  wrap.className = 'scan-wrap';
+  input.replaceWith(wrap);
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'scan-btn'; b.textContent = '📷 Quét';
+  b.setAttribute('aria-label', 'Quét mã vạch bằng camera');
+  wrap.append(input, b);
+  return b;
 }

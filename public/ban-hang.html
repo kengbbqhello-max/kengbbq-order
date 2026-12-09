@@ -56,7 +56,7 @@
 </main>
 <div id="receipt"></div>
 <script type="module">
-import { $, api, vnd, esc, time, toast, safe, initPage, addScanButton, productSearch } from '/app.js';
+import { $, api, vnd, esc, time, toast, safe, initPage, addProductScan, invalidateProducts, productSearch } from '/app.js';
 await initPage();
 const cart = new Map(); // product_id -> { p, qty, lots: Map(lot_id -> { lot, n }), warn }
 const dmy = d => d ? d.split('-').reverse().join('/') : '';
@@ -81,9 +81,9 @@ function render() {
 }
 
 function add(p) {
-  if (p.stock <= 0) return toast(`"${p.name}" đã hết hàng`, true);
+  if (p.stock <= 0) return toast(`"${p.name}" đã hết hàng`, true), false;
   const item = cart.get(p.id) || { p, qty: 0, lots: new Map(), warn: false, price: p.price }; // price: điền sẵn giá gần nhất
-  if (item.qty + 1 > p.stock) return toast(`"${p.name}" chỉ còn ${p.stock}`, true);
+  if (item.qty + 1 > p.stock) return toast(`"${p.name}" chỉ còn ${p.stock}`, true), false;
   item.qty++; item.p = p;
   if (p.lot) { // quét tem lô: nhớ lô để trừ đúng lô khi thanh toán
     const l = item.lots.get(p.lot.id) || { lot: p.lot, n: 0 };
@@ -100,11 +100,12 @@ function add(p) {
   }
   cart.set(p.id, item);
   render();
+  return `${p.name} ×${item.qty}`; // hiện trên màn quét liên tục
 }
 
 // Gõ tên / SKU: gợi ý sản phẩm hiện ngay khi gõ. Enter hoặc máy quét: tìm theo mã vạch, SKU, SKU lô (kèm cảnh báo lô).
 productSearch($('#scan'), add);
-addScanButton($('#scan'));
+addProductScan($('#scan'), add); // camera giữ mở, quét liên tục
 $('#cart').onchange = e => {
   const pid = Number(e.target.dataset.price);
   if (pid) { cart.get(pid).price = Math.max(0, Math.floor(Number(e.target.value.replace(/D/g, '')) || 0)); return render(); }
@@ -153,6 +154,7 @@ const pay = safe(async () => {
       customer_id: $('#cust').value || null, pay_status: payStatus(),
     }});
     printReceipt(o);
+    invalidateProducts(); // tồn kho vừa đổi: lần quét sau lấy số mới
     cart.clear(); $('#fifoWarn').hidden = true; $('#paid').value = ''; $('#cname').value = ''; render();
     document.querySelector('[name=pay][value=paid]').checked = true; syncPay();
     toast(`Đã bán xong đơn ${o.code}`);

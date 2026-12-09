@@ -21,7 +21,8 @@
     "bwip-js": "^4.11.4",
     "express": "^5.1.0",
     "postgres": "^4.3.0",
-    "selfsigned": "^5.5.0"
+    "selfsigned": "^5.5.0",
+    "zxing-wasm": "^3.1.8"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3"

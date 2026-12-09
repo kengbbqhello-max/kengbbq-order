@@ -58,7 +58,7 @@
 <dialog id="dlg"><div id="detail"></div><p style="text-align:right;margin-bottom:0"><button type="button" id="close">Đóng</button></p></dialog>
 
 <script type="module">
-import { $, api, vnd, esc, time, toast, safe, initPage, refreshAlerts, productSearch, addScanButton, payBadge } from '/app.js';
+import { $, api, vnd, esc, time, toast, safe, initPage, refreshAlerts, productSearch, addProductScan, payBadge } from '/app.js';
 await initPage();
 const params = new URLSearchParams(location.search);
 
@@ -85,12 +85,15 @@ function render() {
     || '<tr><td colspan="6" class="empty">Quét hoặc tìm sản phẩm để thêm vào đơn nhập</td></tr>';
   totals();
 }
-productSearch($('#inScan'), p => {
+function addLine(p) {
   const l = lines.get(p.id) || { p, qty: 0, cost: p.market_price ? '' : p.cost }; // thời giá: bắt buộc nhập giá lúc nhập
   l.qty++; lines.set(p.id, l); render();
-  toast(`+1 ${p.name} (đang nhập ${l.qty})`);
-});
-addScanButton($('#inScan'));
+  const msg = `+1 ${p.name} (đang nhập ${l.qty})`;
+  toast(msg);
+  return msg; // hiện trên màn quét liên tục
+}
+productSearch($('#inScan'), addLine);
+addProductScan($('#inScan'), addLine); // camera giữ mở, quét liên tục
 
 $('#inLines').oninput = e => {
   const d = e.target.dataset, l = lines.get(Number(d.qty || d.cost)); if (!l) return;

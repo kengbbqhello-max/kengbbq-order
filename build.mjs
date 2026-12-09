@@ -9,7 +9,8 @@ mkdirSync('dist', { recursive: true });
 let include;
 if (mode === 'admin') {
   cpSync('public', 'dist', { recursive: true });
-  cpSync('node_modules/@zxing/library/umd/index.min.js', 'dist/vendor/zxing.min.js'); // bộ đọc mã vạch bằng camera
+  cpSync('node_modules/zxing-wasm/dist/iife/reader/index.js', 'dist/vendor/zxing-wasm-reader.js'); // bộ đọc mã vạch WASM (iPhone, trình duyệt không có BarcodeDetector)
+  cpSync('node_modules/zxing-wasm/dist/reader/zxing_reader.wasm', 'dist/vendor/zxing_reader.wasm');
   const pages = Object.keys(PAGES);
   include = ['/', '/api/*', ...pages, ...pages.map(p => p.replace('.html', ''))];
 } else {

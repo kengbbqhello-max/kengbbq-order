@@ -61,6 +61,9 @@ export function createApp(db = openDb()) {
   app.use('/shop', (req, res) => res.redirect(shopUrl())); // trang khách cũ đã tách sang web riêng
   // Bộ đọc mã vạch bằng camera (chạy trên trình duyệt)
   app.get('/vendor/zxing.min.js', (req, res) => res.set('Cache-Control', 'max-age=86400').sendFile(join(here, 'node_modules/@zxing/library/umd/index.min.js')));
+  // Bộ đọc mã vạch WASM mới (/scanner.js) — bản dự phòng chạy trên máy cũng dùng được quét nhanh
+  app.get('/vendor/zxing-wasm-reader.js', (req, res) => res.set('Cache-Control', 'max-age=86400').sendFile(join(here, 'node_modules/zxing-wasm/dist/iife/reader/index.js')));
+  app.get('/vendor/zxing_reader.wasm', (req, res) => res.set('Cache-Control', 'max-age=86400').sendFile(join(here, 'node_modules/zxing-wasm/dist/reader/zxing_reader.wasm')));
   app.use(express.static(join(here, 'public')));
 
   // ---------- công nợ, thanh toán, trả hàng (dùng chung cho khách và NCC) ----------

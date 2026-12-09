@@ -191,3 +191,14 @@ dialog::backdrop { background: rgba(36, 26, 18, .55); backdrop-filter: blur(3px)
   .auth-hero ul { display: none; }
   .auth-pane { padding: 0 16px 32px; margin-top: -48px; align-items: flex-start; position: relative; z-index: 2; } /* thẻ đăng nhập nằm đè lên phần nâu */
 }
+
+/* Màn quét liên tục */
+.scan-view .scan-state { position: absolute; inset: auto 0 8px 0; text-align: center; color: #fff; font-size: .9rem; text-shadow: 0 1px 3px #000; }
+.scan-log { list-style: none; margin: 10px 0 0; padding: 0; min-height: 2.6em; }
+.scan-log li { padding: 6px 10px; border-radius: 10px; margin-bottom: 4px; font-weight: 600; }
+.scan-log li.ok { background: #e7f4e4; color: #1f5f1b; }
+.scan-log li.err { background: #fde8e6; color: #9b1c12; }
+.scan-log li:first-child { animation: scanpop .25s ease-out; }
+@keyframes scanpop { from { transform: scale(.96); opacity: .4; } to { transform: none; opacity: 1; } }
+.scan-actions { display: flex; gap: 8px; }
+.scan-actions button { flex: 1; }
