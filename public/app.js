@@ -12,6 +12,23 @@ globalThis.qtyf = qtyf; globalThis.numq = numq;
 // Ảnh của phân loại (sản phẩm cùng phân loại dùng chung). name = tên phân loại; trống = ảnh chung.
 export const catThumb = (name, cls = '') => `<img class="pimg ${cls}" loading="lazy" decoding="async" width="44" height="44" alt="" src="${catImgUrl(name)}">`;
 let catsP; export const catNames = () => (catsP ??= api('/api/categories').then(l => new Map(l.map(c => [c.id, c.name]))).catch(() => new Map()));
+// Lịch sử sửa đơn (edit_log): mỗi lần sửa hiện ai sửa, lúc nào, lý do và các thay đổi trước → sau. priceKey: 'cost' (đơn nhập) hoặc 'price' (đơn xuất).
+export function editHistory(edits, priceKey) {
+  if (!edits?.length) return '';
+  const paidTxt = x => (x.total > 0 && x.paid >= x.total ? 'đã thanh toán' : x.paid > 0 ? 'đã trả ' + vnd(x.paid) : 'chưa thanh toán');
+  const diff = e => {
+    const out = [];
+    e.after.items.forEach((a, i) => { const b = e.before.items[i]; if (!b) return; const c = [];
+      if (b.qty !== a.qty) c.push('SL ' + qtyf(b.qty) + ' → ' + qtyf(a.qty));
+      if (b[priceKey] !== a[priceKey]) c.push((priceKey === 'cost' ? 'giá nhập ' : 'đơn giá ') + vnd(b[priceKey]) + ' → ' + vnd(a[priceKey]));
+      if (c.length) out.push(esc(a.name) + ': ' + c.join(', ')); });
+    if (e.before.ship_fee !== e.after.ship_fee) out.push('Phí ship ' + vnd(e.before.ship_fee) + ' → ' + vnd(e.after.ship_fee));
+    if (e.before.total !== e.after.total) out.push('Tổng ' + vnd(e.before.total) + ' → ' + vnd(e.after.total));
+    if (paidTxt(e.before) !== paidTxt(e.after)) out.push('Thanh toán: ' + paidTxt(e.before) + ' → ' + paidTxt(e.after));
+    return out.map(x => '<div>' + x + '</div>').join('');
+  };
+  return '<details style="margin-top:12px" open><summary><b>Lịch sử sửa (' + edits.length + ')</b></summary>' + edits.map(e => '<div style="border-left:3px solid #c98a2b;padding:4px 10px;margin:8px 0"><div class="muted">' + time(e.created_at) + ' · ' + esc(e.user_name || '') + ' · lý do: ' + esc(e.reason) + '</div>' + diff(e) + '</div>').join('') + '</details>';
+}
 export const vnd = n => Number(n || 0).toLocaleString('vi-VN') + ' ₫';
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const time = iso => iso ? new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' }) : '';

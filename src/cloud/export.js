@@ -24,7 +24,7 @@ const DEBT = "o.status NOT IN ('cho_xac_nhan','da_huy')"; // đơn tính công n
 const DONE = "CASE o.channel WHEN 'online' THEN o.updated_at ELSE o.created_at END"; // ngày ghi nhận doanh thu: đơn online tính ngày giao
 const NGUON = c => `CASE ${c} WHEN 'cong_no' THEN 'Thu nợ / thanh toán đơn / trả nợ NCC' WHEN 'ban_quay' THEN 'Bán tại quầy' WHEN 'nhap_hang' THEN 'Thanh toán khi nhập hàng' WHEN 'hoan_tien' THEN 'Hoàn tiền khi trả hàng' END`;
 const REASON = c => `CASE ${c} WHEN 'nhap_kho' THEN 'Nhập kho' WHEN 'ban_quay' THEN 'Bán tại quầy' WHEN 'don_online' THEN 'Xuất đơn online' WHEN 'huy_don' THEN 'Hoàn kho (hủy / xóa đơn)'
-  WHEN 'dieu_chinh' THEN 'Điều chỉnh / kiểm kho' WHEN 'huy_hang' THEN 'Báo hủy hàng' WHEN 'tra_hang' THEN 'Khách trả hàng' WHEN 'tra_ncc' THEN 'Trả hàng nhà cung cấp' END`;
+  WHEN 'dieu_chinh' THEN 'Điều chỉnh / kiểm kho' WHEN 'huy_hang' THEN 'Báo hủy hàng' WHEN 'tra_hang' THEN 'Khách trả hàng' WHEN 'tra_ncc' THEN 'Trả hàng nhà cung cấp' WHEN 'sua_don_nhap' THEN 'Sửa đơn nhập' WHEN 'sua_don_xuat' THEN 'Sửa đơn xuất' END`;
 
 const c = (key, label, type, desc) => [key, label, type, desc];
 const ID = (what) => c('id', 'ID', 'int', `Mã nội bộ của ${what}, duy nhất, dùng để nối với bảng khác`);

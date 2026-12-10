@@ -53,7 +53,7 @@
 <dialog id="dlg"><div id="detail"></div><p style="text-align:right;margin-bottom:0"><button id="close">Đóng</button></p></dialog>
 <div id="bill"></div>
 <script type="module">
-import { $, api, vnd, esc, time, badge, toast, safe, initPage, BRAND, payBadge, enableBulkDelete, lookupFast } from '/app.js';
+import { $, api, vnd, esc, time, badge, toast, safe, initPage, BRAND, payBadge, enableBulkDelete, lookupFast, editHistory } from '/app.js';
 import { scan } from '/scanner.js';
 const me = await initPage();
 const ACTIONS = {
@@ -106,6 +106,7 @@ const open = safe(async id => {
     ${confirming ? `<div class="pay-choice"><label><input type="radio" name="pay" value="unpaid" checked> Chưa thanh toán (khách trả sau / COD)</label>
       <label><input type="radio" name="pay" value="paid"> Đã thanh toán</label></div>` : ''}
     ${o.returns?.length ? `<p class="muted" style="margin-top:10px">Đã trả hàng: ${o.returns.map(r => `${time(r.created_at)} · ${JSON.parse(r.items).map(i => `${esc(i.name)} ×${qtyf(i.qty)}`).join(', ')} · ${vnd(r.value)}${r.refund ? ` (hoàn tiền ${vnd(r.refund)})` : ''}`).join('<br>')}</p>` : ''}
+    ${editHistory(o.edits, 'price')}
     ${debt ? `<div class="box2 row"><div><label for="payAmt">Thu tiền (còn nợ ${vnd(debt)})</label><input id="payAmt" type="number" min="1" max="${debt}" value="${debt}"></div>
       <div style="flex:0 0 auto"><button class="primary" id="payBtn">💵 Thu tiền</button></div></div>` : ''}
     ${canReturn ? `<div class="box2 row"><div style="flex:2"><label for="retNote">Khách trả hàng: nhập "SL trả" ở bảng trên, lý do</label><input id="retNote" maxlength="300" placeholder="VD: hàng lỗi, giao nhầm"></div>
@@ -113,6 +114,7 @@ const open = safe(async id => {
     <p class="row" style="margin-top:14px">
       ${confirming ? '<button class="primary" id="confirmBtn">✓ Xác nhận đơn &amp; trừ kho</button><button class="danger" data-to="da_huy">Hủy đơn</button>' : ''}
       ${(ACTIONS[o.status] || []).map(([s, label, cls]) => `<button class="${cls}" data-to="${s}">${label}</button>`).join('')}
+      ${me.role === 'admin' && ['hoan_thanh', 'da_giao'].includes(o.status) ? '<button id="editBtn" type="button">✏ Sửa đơn</button>' : ''}
       ${o.status !== 'cho_xac_nhan' && o.status !== 'da_huy' ? '<button id="billA4">🖨 In phiếu giao (A4)</button><button id="bill80">🖨 In bill 80mm</button>' : ''}
     </p>`;
   if ($('#pickBox')) bindPick(o);
@@ -149,7 +151,42 @@ $('#detail').addEventListener('input', e => {
   $('#dTotal').textContent = vnd([...document.querySelectorAll('.qty-in')].reduce((s, el) => s + Math.round(priceOf(el.dataset.n) * numq(el.value)), 0));
 });
 
+// ---- sửa đơn xuất đã bán / đã giao (chỉ admin): số lượng, đơn giá, đã thanh toán hay chưa. Kho, công nợ, sổ tiền tự điều chỉnh, có nhật ký.
+let editInitPay = 'unpaid';
+const editMode = o => {
+  const had = Math.min(Math.max(o.paid, 0), o.total), full = o.total > 0 && had >= o.total; editInitPay = full ? 'paid' : 'unpaid';
+  $('#detail').innerHTML = `<h2>Sửa đơn ${esc(o.code)}</h2><p class="muted">Sửa số lượng, đơn giá hoặc trạng thái thanh toán. Tồn kho, công nợ khách và sổ tiền tự điều chỉnh theo; mỗi lần sửa được ghi lại kèm lý do. Hàng thêm vào đơn phải còn đủ tồn kho.</p>
+    <div style="overflow-x:auto"><table><thead><tr><th>Sản phẩm</th><th class="num">Tồn kho</th><th class="num">SL</th><th class="num">Đơn giá (₫)</th><th class="num">Thành tiền</th></tr></thead><tbody>
+      ${o.items.map((i, n) => `<tr><td>${esc(i.name)}<div class="muted">${esc(i.sku)}</div></td><td class="num">${qtyf(i.stock)}</td>
+        <td class="num"><input class="qty-in" type="number" min="0" step="0.1" value="${i.qty}" data-eq="${n}" aria-label="Số lượng ${esc(i.name)}"></td>
+        <td class="num"><input class="price-in" type="number" min="0" step="1" value="${i.price}" data-ep="${n}" aria-label="Đơn giá ${esc(i.name)}"></td><td class="num" data-el="${n}"></td></tr>`).join('')}</tbody></table></div>
+    <div class="pay-choice" style="margin-top:10px"><label><input type="radio" name="epay" value="paid" ${full ? 'checked' : ''}> Đã thanh toán</label>
+      <label><input type="radio" name="epay" value="unpaid" ${full ? '' : 'checked'} ${o.customer_id ? '' : 'disabled'}> Chưa thanh toán (ghi nợ khách)</label></div>
+    ${o.customer_id ? '' : '<p class="muted">Đơn không gắn khách hàng nên không ghi nợ được.</p>'}${!full && had > 0 ? `<p class="muted">Đơn đang thu một phần (${vnd(had)}). Giữ nguyên lựa chọn thì giữ khoản đã thu; chọn "Chưa thanh toán" sẽ hoàn lại toàn bộ khoản đã thu trong sổ tiền.</p>` : ''}
+    <p><label for="eReason">Lý do sửa *</label><input id="eReason" maxlength="300" placeholder="VD: khách lấy ít hơn, giảm giá cho khách quen"></p>
+    <div class="sum big-row"><span>Tổng sau khi sửa</span><span id="eTotal"></span></div>
+    <p class="row" style="margin-top:12px"><button class="primary" id="eSave" type="button">Lưu thay đổi</button><button id="eCancel" type="button">Hủy sửa</button></p>`;
+  editTotals(o);
+};
+const editTotals = o => {
+  let sum = 0;
+  o.items.forEach((_, n) => { const v = Math.round(numq(document.querySelector(`[data-eq="${n}"]`).value) * num0(document.querySelector(`[data-ep="${n}"]`).value)); sum += v; $(`[data-el="${n}"]`).textContent = vnd(v); });
+  $('#eTotal').textContent = vnd(sum);
+};
+$('#detail').addEventListener('input', e => { if (current && (e.target.dataset.eq !== undefined || e.target.dataset.ep !== undefined)) editTotals(current); });
 $('#detail').addEventListener('click', safe(async e => {
+  if (e.target.id === 'editBtn') return editMode(current);
+  if (e.target.id === 'eCancel') return open(current.id);
+  if (e.target.id === 'eSave') {
+    const reason = $('#eReason').value.trim(); if (!reason) return toast('Nhập lý do sửa', true);
+    const items = current.items.map((i, n) => ({ product_id: i.product_id, qty: numq(document.querySelector(`[data-eq="${n}"]`).value), price: num0(document.querySelector(`[data-ep="${n}"]`).value) }))
+      .filter((x, n) => x.qty !== current.items[n].qty || x.price !== current.items[n].price);
+    const pay = document.querySelector('[name=epay]:checked').value;
+    if (!items.length && pay === editInitPay) return toast('Chưa thay đổi gì để lưu', true);
+    if (!confirm(`Lưu sửa đơn ${current.code}?\nTổng mới: ${$('#eTotal').textContent}\nTồn kho, công nợ và sổ tiền sẽ điều chỉnh theo.`)) return;
+    await api(`/api/orders/${current.id}/edit`, { method: 'PATCH', body: { items, pay_status: pay === editInitPay ? undefined : pay, reason } });
+    toast('Đã sửa đơn'); await open(current.id); return load();
+  }
   if (e.target.id === 'billA4' || e.target.id === 'bill80') return printBill(current, e.target.id === 'bill80');
   if (e.target.id === 'payBtn') {
     await api(`/api/orders/${current.id}/pay`, { method: 'POST', body: { amount: num($('#payAmt').value) } });

@@ -40,7 +40,7 @@
     <div class="row">
       <div><label for="hProduct">Sản phẩm</label><input id="hProduct" list="plist" autocomplete="off" placeholder="Tất cả"></div>
       <div><label for="hReason">Loại</label><select id="hReason"><option value="">Tất cả</option><option value="nhap_kho">Nhập kho</option>
-        <option value="ban_quay">Bán tại quầy</option><option value="don_online">Đơn online</option><option value="huy_don">Hủy đơn (hoàn kho)</option><option value="dieu_chinh">Kiểm kho (lệch)</option><option value="huy_hang">Báo hủy hàng</option><option value="tra_hang">Khách trả hàng</option><option value="tra_ncc">Trả hàng NCC</option></select></div>
+        <option value="ban_quay">Bán tại quầy</option><option value="don_online">Đơn online</option><option value="huy_don">Hủy đơn (hoàn kho)</option><option value="dieu_chinh">Kiểm kho (lệch)</option><option value="huy_hang">Báo hủy hàng</option><option value="tra_hang">Khách trả hàng</option><option value="tra_ncc">Trả hàng NCC</option><option value="sua_don_nhap">Sửa đơn nhập</option><option value="sua_don_xuat">Sửa đơn xuất</option></select></div>
       <div><label for="hFrom">Từ ngày</label><input id="hFrom" type="date"></div>
       <div><label for="hTo">Đến ngày</label><input id="hTo" type="date"></div>
     </div>
@@ -53,7 +53,7 @@
 <script type="module">
 import { $, api, esc, time, toast, safe, initPage, refreshAlerts, findProduct, addScanButton, productSearch } from '/app.js';
 await initPage();
-const REASON = { nhap_kho: 'Nhập kho', ban_quay: 'Bán tại quầy', don_online: 'Đơn online', huy_don: 'Hủy đơn', dieu_chinh: 'Kiểm kho (lệch)', huy_hang: 'Báo hủy hàng', tra_hang: 'Khách trả hàng', tra_ncc: 'Trả hàng NCC' };
+const REASON = { nhap_kho: 'Nhập kho', ban_quay: 'Bán tại quầy', don_online: 'Đơn online', huy_don: 'Hủy đơn', dieu_chinh: 'Kiểm kho (lệch)', huy_hang: 'Báo hủy hàng', tra_hang: 'Khách trả hàng', tra_ncc: 'Trả hàng NCC', sua_don_nhap: 'Sửa đơn nhập', sua_don_xuat: 'Sửa đơn xuất' };
 let products = [];
 const label = p => `${p.sku} — ${p.name}`;
 // Nhận "SKU — tên", SKU hoặc mã vạch.

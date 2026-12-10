@@ -8,6 +8,7 @@ import { registerCashRoutes } from './cash.js';
 import { registerExportRoutes } from './export.js';
 import { registerStockReportRoutes } from './stock-report.js';
 import { registerProductImportRoutes } from './product-import.js';
+import { registerEditRoutes } from './edit-orders.js';
 
 const ROLES = ['admin', 'kho', 'nhan_vien'];          // nhân sự nội bộ: chỉ những vai trò này vào được web quản trị
 const ALL_ROLES = [...ROLES, 'khach'];                 // + tài khoản khách (đăng nhập ở web đặt hàng riêng)
@@ -150,12 +151,15 @@ async function productInput(db, b, old = {}) {
 }
 
 // ---------- kho ----------
+// Nhật ký sửa đơn (mới nhất trước): ai sửa, lúc nào, lý do, trước và sau.
+const editsOf = (db, kind, id) => db.all('SELECT e.id, e.reason, e.before, e.after, e.created_at, u.full_name AS user_name FROM edit_log e LEFT JOIN users u ON u.id = e.user_id WHERE e.kind = ? AND e.ref_id = ? ORDER BY e.id DESC', kind, id);
 async function getStockIn(db, id) {
   const s = await db.get('SELECT s.*, u.full_name AS user_name FROM stock_ins s LEFT JOIN users u ON u.id = s.user_id WHERE s.id = ?', id);
   if (!s) throw new HttpError(404, 'Không tìm thấy đơn nhập');
   s.items = await db.all(`SELECT i.product_id, p.name, p.sku, p.unit, i.qty, i.cost, l.lot_sku FROM stock_in_items i
                           JOIN products p ON p.id = i.product_id LEFT JOIN product_lots l ON l.id = i.lot_id WHERE i.stock_in_id = ? ORDER BY i.id`, id);
   s.returns = await db.all('SELECT * FROM returns WHERE stock_in_id = ? ORDER BY id', id);
+  s.edits = await editsOf(db, 'don_nhap', id);
   return s;
 }
 
@@ -165,6 +169,7 @@ async function getOrder(db, id) {
   if (!o) throw new HttpError(404, 'Không tìm thấy đơn hàng');
   o.items = await itemsOf(db, id);
   o.returns = await db.all('SELECT * FROM returns WHERE order_id = ? ORDER BY id', id);
+  o.edits = await editsOf(db, 'don_xuat', id);
   delete o.token;
   return o;
 }
@@ -178,6 +183,7 @@ export function createAdminApp(env = {}) {
   });
   const needAny = need(...ROLES);
   registerProductImportRoutes(app, need, productInput); // nhập / cập nhật sản phẩm từ file
+  registerEditRoutes(app, need, { getStockIn, getOrder, addPayment }); // sửa đơn nhập / đơn xuất sau khi lưu
   registerStockReportRoutes(app, need); // báo cáo tổng tồn kho (admin, kho)
   registerExportRoutes(app, need); // xuất dữ liệu phân tích (admin)
   registerCashRoutes(app, need); // sổ thu chi + báo cáo dòng tiền

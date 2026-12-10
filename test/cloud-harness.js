@@ -7,7 +7,7 @@ import { wrapPglite, pgliteParsers } from '../src/cloud/pg.js';
 import { handle } from '../src/cloud/handler.js';
 
 export const ADMIN_PASSWORD = 'admin-test-pw';
-const schema = readFileSync(new URL('../supabase/01-tao-bang.sql', import.meta.url), 'utf8') + readFileSync(new URL('../supabase/04-nhat-ky-xoa.sql', import.meta.url), 'utf8') + readFileSync(new URL('../supabase/06-thu-chi.sql', import.meta.url), 'utf8') + readFileSync(new URL('../supabase/07-so-luong-thap-phan.sql', import.meta.url), 'utf8');
+const schema = readFileSync(new URL('../supabase/01-tao-bang.sql', import.meta.url), 'utf8') + readFileSync(new URL('../supabase/04-nhat-ky-xoa.sql', import.meta.url), 'utf8') + readFileSync(new URL('../supabase/06-thu-chi.sql', import.meta.url), 'utf8') + readFileSync(new URL('../supabase/07-so-luong-thap-phan.sql', import.meta.url), 'utf8') + readFileSync(new URL('../supabase/09-sua-don.sql', import.meta.url), 'utf8');
 
 // 2 web (quản trị, đặt hàng) dùng chung 1 database, giống khi chạy thật.
 export async function newEnv() {

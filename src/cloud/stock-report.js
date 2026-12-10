@@ -32,11 +32,11 @@ export function stockReportQuery({ from, to }) {
     mv AS (SELECT m.product_id,
       COALESCE(SUM(m.delta) FILTER (WHERE m.created_at >= ${END}), 0) AS sau,
       COALESCE(SUM(m.delta) FILTER (WHERE ${inP} AND m.delta > 0), 0) AS nhap, COALESCE(-SUM(m.delta) FILTER (WHERE ${inP} AND m.delta < 0), 0) AS xuat,
-      COALESCE(SUM(m.delta) FILTER (WHERE ${inP} AND m.reason = 'nhap_kho'), 0) AS nhap_kho, COALESCE(SUM(m.delta) FILTER (WHERE ${inP} AND m.reason = 'tra_hang'), 0) AS khach_tra,
+      COALESCE(SUM(m.delta) FILTER (WHERE ${inP} AND (m.reason = 'nhap_kho' OR (m.reason = 'sua_don_nhap' AND m.delta > 0))), 0) AS nhap_kho, COALESCE(SUM(m.delta) FILTER (WHERE ${inP} AND (m.reason = 'tra_hang' OR (m.reason = 'sua_don_xuat' AND m.delta > 0))), 0) AS khach_tra,
       COALESCE(SUM(m.delta) FILTER (WHERE ${inP} AND m.reason = 'huy_don'), 0) AS hoan_kho_don, COALESCE(SUM(m.delta) FILTER (WHERE ${inP} AND m.reason = 'dieu_chinh' AND m.delta > 0), 0) AS kiem_kho_tang,
-      COALESCE(-SUM(m.delta) FILTER (WHERE ${inP} AND m.reason = 'ban_quay'), 0) AS ban_quay, COALESCE(-SUM(m.delta) FILTER (WHERE ${inP} AND m.reason = 'don_online'), 0) AS don_online,
-      COALESCE(-SUM(m.delta) FILTER (WHERE ${inP} AND m.reason = 'huy_hang'), 0) AS huy_hang, COALESCE(-SUM(m.delta) FILTER (WHERE ${inP} AND m.reason = 'tra_ncc'), 0) AS tra_ncc,
-      COALESCE(-SUM(m.delta) FILTER (WHERE ${inP} AND m.reason = 'dieu_chinh' AND m.delta < 0), 0) AS kiem_kho_giam FROM stock_moves m GROUP BY m.product_id)
+      COALESCE(-SUM(m.delta) FILTER (WHERE ${inP} AND (m.reason = 'ban_quay' OR (m.reason = 'sua_don_xuat' AND m.delta < 0 AND o.channel = 'quay'))), 0) AS ban_quay, COALESCE(-SUM(m.delta) FILTER (WHERE ${inP} AND (m.reason = 'don_online' OR (m.reason = 'sua_don_xuat' AND m.delta < 0 AND o.channel = 'online'))), 0) AS don_online,
+      COALESCE(-SUM(m.delta) FILTER (WHERE ${inP} AND m.reason = 'huy_hang'), 0) AS huy_hang, COALESCE(-SUM(m.delta) FILTER (WHERE ${inP} AND (m.reason = 'tra_ncc' OR (m.reason = 'sua_don_nhap' AND m.delta < 0))), 0) AS tra_ncc,
+      COALESCE(-SUM(m.delta) FILTER (WHERE ${inP} AND m.reason = 'dieu_chinh' AND m.delta < 0), 0) AS kiem_kho_giam FROM stock_moves m LEFT JOIN orders o ON o.id = m.order_id GROUP BY m.product_id)
     SELECT * FROM (SELECT p.id AS san_pham_id, p.sku, p.name AS ten, p.unit AS don_vi, c.name AS phan_loai, c.sort_order AS c_ord, p.sort_order AS p_ord, p.active AS dang_ban,
       '${from}'::text AS tu_ngay, '${to}'::text AS den_ngay, COALESCE(v.nhap, 0)::numeric AS nhap, COALESCE(v.xuat, 0)::numeric AS xuat,
       (p.stock - COALESCE(v.sau, 0) - COALESCE(v.nhap, 0) + COALESCE(v.xuat, 0))::numeric AS ton_dau, round(COALESCE(a.a_dau, p.cost))::bigint AS don_gia_ton_dau,

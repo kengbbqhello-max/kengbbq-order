@@ -58,7 +58,7 @@
 <dialog id="dlg"><div id="detail"></div><p style="text-align:right;margin-bottom:0"><button type="button" id="close">Đóng</button></p></dialog>
 
 <script type="module">
-import { $, api, vnd, esc, time, toast, safe, initPage, refreshAlerts, productSearch, addProductScan, payBadge, enableBulkDelete } from '/app.js';
+import { $, api, vnd, esc, time, toast, safe, initPage, refreshAlerts, productSearch, addProductScan, payBadge, enableBulkDelete, editHistory } from '/app.js';
 const me = await initPage();
 const params = new URLSearchParams(location.search);
 
@@ -104,6 +104,14 @@ $('#inLines').onclick = e => { if (e.target.dataset.del) { lines.delete(Number(e
 $('#shipFee').oninput = totals;
 $('#clear').onclick = () => { if (!lines.size || confirm('Xóa toàn bộ đơn đang lập?')) { lines.clear(); render(); } };
 
+// Phím Enter trong ô số lượng / giá / ghi chú KHÔNG được lưu đơn (máy quét mã vạch tự gõ thêm Enter sau mỗi lần quét, từng làm đơn nhập tự được lưu khi chưa xác nhận).
+// Chỉ bấm nút "Lưu đơn nhập" mới lưu, và luôn hỏi xác nhận. Enter ở ô số lượng / giá chuyển con trỏ về ô quét để quét tiếp.
+$('#inForm').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.target.tagName !== 'INPUT' || e.target.id === 'inScan') return; // ô quét tự xử lý Enter riêng
+  e.preventDefault();
+  if (e.target.matches('.qty-in, .cost-in')) $('#inScan').focus();
+});
+
 $('#inForm').onsubmit = safe(async e => {
   e.preventDefault();
   if (!lines.size) return toast('Đơn nhập chưa có sản phẩm', true);
@@ -111,6 +119,9 @@ $('#inForm').onsubmit = safe(async e => {
   if (noCost) return toast(`Nhập giá nhập thời giá cho "${noCost.p.name}"`, true);
   const pay = document.querySelector('[name=pay]:checked').value;
   if (pay === 'unpaid' && !$('#supplierId').value) return toast('Đơn nhập chưa thanh toán cần chọn nhà cung cấp để theo dõi công nợ', true);
+  const sum = [...lines.values()].reduce((s, l) => s + Math.round(l.qty * (Number(l.cost) || 0)), 0) + num($('#shipFee').value);
+  const sup = $('#supplierId').selectedOptions[0]?.textContent || '';
+  if (!confirm(`Xác nhận lưu đơn nhập?\n• ${lines.size} sản phẩm, tổng ${vnd(sum)} (đã gồm phí ship)\n• ${$('#supplierId').value ? 'Nhà cung cấp: ' + sup : 'Nhập lẻ, không chọn nhà cung cấp'}\n• ${pay === 'paid' ? 'Đã thanh toán' : 'CHƯA thanh toán (ghi nợ nhà cung cấp)'}\nBấm OK để cộng kho ngay.`)) return;
   $('#save').disabled = true;
   try {
     const items = [...lines.values()];
@@ -145,7 +156,9 @@ const open = safe(async id => {
       <tr><td colspan="4">Phí ship</td><td class="num">${vnd(s.ship_fee)}</td><td></td></tr>
       <tr><th colspan="4">Tổng · đã trả ${vnd(s.paid)}</th><th class="num">${vnd(s.total)}</th><th></th></tr></tfoot></table></div>
     ${s.returns.length ? `<p class="muted">Đã trả NCC: ${s.returns.map(r => `${time(r.created_at)} · ${JSON.parse(r.items).map(i => `${esc(i.name)} ×${qtyf(i.qty)}`).join(', ')} · ${vnd(r.value)}${r.refund ? ` (NCC hoàn ${vnd(r.refund)})` : ''}`).join('<br>')}</p>` : ''}
+    ${editHistory(s.edits, 'cost')}
     <div class="row" style="margin-top:12px">
+      <div style="flex:0 0 auto"><button id="editBtn" type="button">✏ Sửa đơn</button></div>
       ${debt ? `<div><label for="payAmt">Trả tiền NCC (còn nợ ${vnd(debt)})</label><input id="payAmt" type="number" min="1" max="${debt}" value="${debt}"></div>
         <div style="flex:0 0 auto"><button class="primary" id="payBtn">Thanh toán</button></div>` : ''}
       <div><label for="retNote">Lý do trả hàng</label><input id="retNote" maxlength="300" placeholder="VD: hàng lỗi, sai quy cách"></div>
@@ -153,7 +166,43 @@ const open = safe(async id => {
     </div>`;
   if (!$('#dlg').open) $('#dlg').showModal();
 });
+// ---- sửa đơn nhập đã lưu: số lượng, giá nhập, phí ship, đã thanh toán hay chưa (kho + lô + công nợ + sổ tiền tự điều chỉnh, có nhật ký)
+let editInitPay = 'unpaid';
+const editMode = s => {
+  const full = s.total > 0 && s.paid >= s.total; editInitPay = full ? 'paid' : 'unpaid';
+  $('#detail').innerHTML = `<h2>Sửa đơn nhập ${esc(s.code || '#' + s.id)}</h2><p class="muted">Sửa số lượng, giá, phí ship hoặc trạng thái thanh toán. Tồn kho, lô nhập, công nợ và sổ tiền tự điều chỉnh theo; mỗi lần sửa được ghi lại kèm lý do.</p>
+    <div style="overflow-x:auto"><table><thead><tr><th>Sản phẩm</th><th>Lô</th><th class="num">SL</th><th class="num">Giá nhập (₫)</th><th class="num">Thành tiền</th></tr></thead><tbody>
+      ${s.items.map((i, n) => `<tr><td>${esc(i.name)}<div class="muted">${esc(i.sku)}</div></td><td><code>${esc(i.lot_sku || '')}</code></td>
+        <td class="num"><input class="qty-in" type="number" min="0.1" step="0.1" value="${i.qty}" data-eq="${n}" aria-label="Số lượng ${esc(i.name)}"></td>
+        <td class="num"><input class="cost-in" type="number" min="0" step="1" value="${i.cost}" data-ec="${n}" aria-label="Giá nhập ${esc(i.name)}"></td><td class="num" data-el="${n}"></td></tr>`).join('')}</tbody></table></div>
+    <div class="row" style="margin-top:10px"><div><label for="eShip">Phí ship (₫)</label><input id="eShip" type="number" min="0" step="1" value="${s.ship_fee}"></div>
+      <div class="pay-choice"><label><input type="radio" name="epay" value="paid" ${full ? 'checked' : ''}> Đã thanh toán</label><label><input type="radio" name="epay" value="unpaid" ${full ? '' : 'checked'}> Chưa thanh toán (ghi nợ NCC)</label></div></div>
+    ${!full && s.paid > 0 ? `<p class="muted">Đơn đang trả một phần (${vnd(s.paid)}). Giữ nguyên lựa chọn thì giữ khoản đã trả; chọn "Chưa thanh toán" sẽ hoàn lại toàn bộ khoản đã trả trong sổ tiền.</p>` : ''}
+    <p><label for="eReason">Lý do sửa *</label><input id="eReason" maxlength="300" placeholder="VD: nhập nhầm số lượng, NCC đổi giá"></p>
+    <div class="sum big-row"><span>Tổng sau khi sửa</span><span id="eTotal"></span></div>
+    <p class="row" style="margin-top:12px"><button class="primary" id="eSave" type="button">Lưu thay đổi</button><button id="eCancel" type="button">Hủy sửa</button></p>`;
+  editTotals(s);
+};
+const editTotals = s => {
+  let goods = 0;
+  s.items.forEach((_, n) => { const v = Math.round(numq(document.querySelector(`[data-eq="${n}"]`).value) * num(document.querySelector(`[data-ec="${n}"]`).value)); goods += v; $(`[data-el="${n}"]`).textContent = vnd(v); });
+  $('#eTotal').textContent = vnd(goods + num($('#eShip').value));
+};
+$('#detail').addEventListener('input', e => { if (cur && (e.target.dataset.eq !== undefined || e.target.dataset.ec !== undefined || e.target.id === 'eShip')) editTotals(cur); });
 $('#detail').addEventListener('click', safe(async e => {
+  if (e.target.id === 'editBtn') return editMode(cur);
+  if (e.target.id === 'eCancel') return open(cur.id);
+  if (e.target.id === 'eSave') {
+    const reason = $('#eReason').value.trim(); if (!reason) return toast('Nhập lý do sửa', true);
+    const items = cur.items.map((i, n) => ({ product_id: i.product_id, qty: numq(document.querySelector(`[data-eq="${n}"]`).value), cost: num(document.querySelector(`[data-ec="${n}"]`).value) }))
+      .filter((x, n) => x.qty !== cur.items[n].qty || x.cost !== cur.items[n].cost);
+    if (items.some(x => !x.qty)) return toast('Số lượng phải lớn hơn 0 (muốn bớt hàng đã nhập hãy dùng "Trả hàng NCC")', true);
+    const pay = document.querySelector('[name=epay]:checked').value, ship = num($('#eShip').value);
+    if (!items.length && ship === cur.ship_fee && pay === editInitPay) return toast('Chưa thay đổi gì để lưu', true);
+    if (!confirm(`Lưu sửa đơn nhập ${cur.code || ''}?\nTổng mới: ${$('#eTotal').textContent}\nTồn kho, lô, công nợ và sổ tiền sẽ điều chỉnh theo.`)) return;
+    await api(`/api/stock-ins/${cur.id}/edit`, { method: 'PATCH', body: { items, ship_fee: ship, pay_status: pay === editInitPay ? undefined : pay, reason } });
+    toast('Đã sửa đơn nhập'); refreshAlerts(); open(cur.id); loadRecent(); return;
+  }
   if (e.target.id === 'payBtn') {
     await api(`/api/stock-ins/${cur.id}/pay`, { method: 'POST', body: { amount: num($('#payAmt').value) } });
     toast('Đã ghi nhận thanh toán');
