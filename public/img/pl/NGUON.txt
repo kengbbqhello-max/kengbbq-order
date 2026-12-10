@@ -1,0 +1,5 @@
+Ảnh phân loại lấy từ Pexels (https://www.pexels.com), giấy phép Pexels: dùng miễn phí cho cá nhân và thương mại, không bắt buộc ghi nguồn.
+Mỗi ảnh đã cắt vuông 400x400 và nén WebP qua bộ chuyển đổi ảnh của Pexels. Số trong ngoặc là mã ảnh gốc: https://www.pexels.com/photo/<mã>/
+
+bo.webp (35834167)  heo.webp (39594956)  ga.webp (5769383)  haisan.webp (2714384)  rau.webp (37321079)  traicay.webp (27556847)
+douong.webp (7414290)  mi.webp (4223948)  giavi.webp (5899671)  chebien.webp (27643042)  khac.webp (18426528)

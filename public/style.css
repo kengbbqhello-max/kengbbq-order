@@ -332,3 +332,8 @@ dialog::backdrop { background: rgba(36, 26, 18, .5); -webkit-backdrop-filter: bl
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 @media print { .gi::before, .gi::after { display: none; } }
 .side nav a:not(.on) .gi { background: linear-gradient(150deg, rgba(255, 255, 255, .36), rgba(255, 255, 255, .05) 65%); border-color: rgba(255, 255, 255, .3); color: #f4e4d3; }
+
+/* v13: ảnh phân loại — vuông, bo góc, cùng khung; sản phẩm cùng phân loại dùng chung 1 ảnh */
+.pimg { width: 44px; height: 44px; border-radius: 12px; object-fit: cover; background: #f3e9dc; flex: none; display: inline-block; vertical-align: middle; box-shadow: 0 0 0 1px rgba(91, 58, 41, .12); }
+.pimg.sm { width: 32px; height: 32px; border-radius: 9px; } .pimg.lg { width: 56px; height: 56px; border-radius: 14px; }
+.pname { display: flex; align-items: center; gap: 10px; }

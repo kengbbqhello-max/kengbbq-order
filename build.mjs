@@ -15,8 +15,9 @@ if (mode === 'admin') {
   include = ['/', '/api/*', ...pages, ...pages.map(p => p.replace('.html', ''))];
 } else {
   cpSync('public-shop', 'dist', { recursive: true });
-  for (const f of ['style.css', 'app.js', 'icons.js', 'scanner.js', 'logo.png']) cpSync('public/' + f, 'dist/' + f); // dùng chung với web quản trị
+  for (const f of ['style.css', 'app.js', 'icons.js', 'scanner.js', 'anh-pl.js', 'logo.png']) cpSync('public/' + f, 'dist/' + f); // dùng chung với web quản trị
   cpSync('public/fonts', 'dist/fonts', { recursive: true }); // font Plus Jakarta Sans (V10)
+  cpSync('public/img', 'dist/img', { recursive: true }); // ảnh phân loại (dùng chung với web quản trị)
   include = ['/', '/index.html', '/index', '/don.html', '/don', '/dang-nhap.html', '/dang-nhap', '/api/*'];
 }
 // Chỉ những đường dẫn này chạy code (Functions); file tĩnh còn lại (css, js, ảnh) Cloudflare phục vụ thẳng, không tốn lượt chạy.

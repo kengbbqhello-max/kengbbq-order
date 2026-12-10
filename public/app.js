@@ -1,13 +1,17 @@
 // Hàm dùng chung cho mọi trang.
 import { scan } from '/scanner.js';
+import { catImgUrl } from '/anh-pl.js';
 import { ic, gi } from '/icons.js'; // bộ icon kính V10; cũng tự đổi emoji còn sót thành icon
 export { ic, gi };
 export const $ = s => document.querySelector(s);
-// Số lượng hàng (kg lẻ): hiện kiểu Việt Nam, tối đa 3 chữ số sau dấu phẩy (1,375). numq đọc ô nhập "1,5" hoặc "1.5", làm tròn 3 chữ số.
+// Số lượng hàng (kg lẻ): hiện kiểu Việt Nam, tối đa 1 chữ số sau dấu phẩy (1,5). numq đọc ô nhập "1,5" hoặc "1.5", làm tròn 1 chữ số.
 // shortcut: gắn vào globalThis để mọi trang dùng ngay trong template mà không phải sửa danh sách import, đổi sang import nếu có thêm nhiều trang.
 export const qtyf = n => Number(n ?? 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
-export const numq = v => Math.max(0, Math.round((Number(String(v ?? '').replace(',', '.')) || 0) * 1000) / 1000);
+export const numq = v => Math.max(0, Math.round((Number(String(v ?? '').replace(',', '.')) || 0) * 10) / 10);
 globalThis.qtyf = qtyf; globalThis.numq = numq;
+// Ảnh của phân loại (sản phẩm cùng phân loại dùng chung). name = tên phân loại; trống = ảnh chung.
+export const catThumb = (name, cls = '') => `<img class="pimg ${cls}" loading="lazy" decoding="async" width="44" height="44" alt="" src="${catImgUrl(name)}">`;
+let catsP; export const catNames = () => (catsP ??= api('/api/categories').then(l => new Map(l.map(c => [c.id, c.name]))).catch(() => new Map()));
 export const vnd = n => Number(n || 0).toLocaleString('vi-VN') + ' ₫';
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const time = iso => iso ? new Date(iso).toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' }) : '';
@@ -154,9 +158,10 @@ export function productSearch(input, onPick, { keep = false } = {}) {
     const q = input.value.trim();
     if (!q) { list.hidden = true; return; }
     found = await api('/api/products?q=' + encodeURIComponent(q)).catch(() => []);
+    const cm = await catNames();
     if (input.value.trim() !== q) return; // đã gõ tiếp
     list.hidden = !found.length;
-    list.innerHTML = found.slice(0, 12).map(p => `<button type="button" data-pick="${p.id}"><span>${esc(p.name)} <span class="muted">${esc(p.sku)}</span></span><span class="muted" style="white-space:nowrap">${vnd(p.price)} · tồn ${p.stock} ${esc(p.unit)}</span></button>`).join('');
+    list.innerHTML = found.slice(0, 12).map(p => `<button type="button" data-pick="${p.id}"><span style="display:flex;align-items:center;gap:8px">${catThumb(cm.get(p.category_id), 'sm')}<span>${esc(p.name)} <span class="muted">${esc(p.sku)}</span></span></span><span class="muted" style="white-space:nowrap">${vnd(p.price)} · tồn ${p.stock} ${esc(p.unit)}</span></button>`).join('');
   };
   const pick = p => { clearTimeout(timer); picked = p; input.value = keep ? label(p) : ''; list.hidden = true; onPick(p); input.focus(); };
   input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(show, 200); });

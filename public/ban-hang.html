@@ -56,22 +56,23 @@
 </main>
 <div id="receipt"></div>
 <script type="module">
-import { $, api, vnd, esc, time, toast, safe, initPage, addProductScan, invalidateProducts, productSearch } from '/app.js';
+import { $, api, vnd, esc, time, toast, safe, initPage, catThumb, catNames, addProductScan, invalidateProducts, productSearch } from '/app.js';
 await initPage();
 const cart = new Map(); // product_id -> { p, qty, lots: Map(lot_id -> { lot, n }), warn }
 const dmy = d => d ? d.split('-').reverse().join('/') : '';
 
+let cats = new Map(); catNames().then(m => { cats = m; render(); }); // tên phân loại để chọn ảnh
 function render() {
   let total = 0;
   $('#cart').innerHTML = [...cart.values()].map(({ p, qty, lots, warn, price }) => {
     const unit = p.market_price ? price : p.price; // thời giá: giá nhân viên nhập lúc bán
     total += Math.round(unit * qty);
     const lotInfo = [...lots.values()].map(({ lot, n }) => `${esc(lot.lot_sku)} ×${n}`).join(', ');
-    return `<tr><td>${esc(p.name)}${p.market_price
+    return `<tr><td><div class="pname">${catThumb(cats.get(p.category_id), 'sm')}<div>${esc(p.name)}${p.market_price
         ? `<div class="muted"><span class="badge warn">Thời giá</span> · còn ${qtyf(p.stock)}</div><input class="price-in" inputmode="numeric" data-price="${p.id}" value="${price}" aria-label="Đơn giá ${esc(p.name)} lúc bán">`
         : `<div class="muted">${vnd(p.price)} · còn ${qtyf(p.stock)}</div>`}
-      ${lotInfo ? `<div class="lot-tag ${warn ? 'warn' : ''}">${warn ? '⚠ ' : ''}Lô: ${lotInfo}</div>` : ''}</td>
-      <td><input class="qty" type="number" min="0.001" step="0.001" max="${p.stock}" value="${qty}" data-id="${p.id}"></td>
+      ${lotInfo ? `<div class="lot-tag ${warn ? 'warn' : ''}">${warn ? '⚠ ' : ''}Lô: ${lotInfo}</div>` : ''}</div></div></td>
+      <td><input class="qty" type="number" min="0.1" step="0.1" max="${p.stock}" value="${qty}" data-id="${p.id}"></td>
       <td class="num">${vnd(Math.round(unit * qty))}</td><td><button class="sm danger" data-del="${p.id}" aria-label="Xóa">✕</button></td></tr>`;
   }).join('') || '<tr><td colspan="4" class="empty">Chưa có sản phẩm</td></tr>';
   $('#total').textContent = vnd(total);

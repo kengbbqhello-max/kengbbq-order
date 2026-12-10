@@ -58,7 +58,7 @@ export async function buildLines(db, items, maxQty = 999, { staffPrice = false }
   const qty = new Map(), price = new Map();
   for (const i of items) {
     const id = int(i.product_id, 'Sản phẩm', 1);
-    qty.set(id, r3((qty.get(id) || 0) + dec(i.qty, 'Số lượng', 0.001, maxQty)));
+    qty.set(id, r3((qty.get(id) || 0) + dec(i.qty, 'Số lượng', 0.1, maxQty)));
     if (staffPrice && i.price !== undefined && i.price !== null && i.price !== '' && !price.has(id)) price.set(id, int(i.price, 'Đơn giá', 0, 1e12));
   }
   let total = 0;

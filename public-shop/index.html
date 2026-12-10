@@ -69,6 +69,7 @@
 
 <script type="module">
 import { $, api, vnd, esc, toast, safe, norm } from '/app.js';
+import { catImgUrl } from '/anh-pl.js';
 import { renderNav } from '/shell.js';
 
 let me = await api('/api/shop/me');
@@ -87,7 +88,7 @@ const iconOf = name => ICONS.find(([re]) => re.test(norm(name)))?.[1] || '📦';
 
 const qtyTotal = () => Math.round([...cart.values()].reduce((a, b) => a + b, 0) * 1000) / 1000;
 const total = () => [...cart].reduce((s, [id, q]) => s + Math.round((products.find(p => p.id === id)?.price || 0) * q), 0);
-const setQty = (id, q) => { q = Math.min(9999, numq(q)); // kg lẻ: tối đa 3 chữ số sau dấu phẩy
+const setQty = (id, q) => { q = Math.min(9999, numq(q)); // kg lẻ: tối đa 1 chữ số sau dấu phẩy
   q ? cart.set(id, q) : cart.delete(id); render(); };
 
 // ---------- màn hình: shop (chọn hàng) · cart (giỏ hàng) · profile (tài khoản) ----------
@@ -127,7 +128,7 @@ function render() {
   const byGroup = groups.map(g => [g, shown.filter(p => catOf(p) === g)]).filter(([, l]) => l.length);
   $('#list').innerHTML = byGroup.map(([g, l]) => `<div class="sec-h"><h2>${iconOf(g)} ${esc(g)}</h2><span>${l.length} sản phẩm</span></div>
     <div class="grid">${l.map(p => { const n = cart.get(p.id) || 0;
-      return `<article class="pc ${n ? 'in' : ''}"><div class="art" aria-hidden="true">${iconOf(catOf(p))}${n ? `<span class="tag">Đã chọn ${n}</span>` : ''}</div>
+      return `<article class="pc ${n ? 'in' : ''}"><div class="art has-img" aria-hidden="true"><img loading="lazy" decoding="async" width="400" height="400" alt="" src="${catImgUrl(catOf(p))}">${n ? `<span class="tag">Đã chọn ${n}</span>` : ''}</div>
         <div class="nm">${esc(p.name)}</div><div class="pr"><b>${p.market_price ? '~' : ''}${vnd(p.price)}</b><span>/ ${esc(p.unit)}</span></div>${p.market_price ? '<div class="tg">Giá tham khảo · chốt theo thời giá khi kho xác nhận</div>' : ''}
         ${n ? stepper(p, n) : `<button type="button" class="primary add" data-d="1" data-id="${p.id}" aria-label="Thêm ${esc(p.name)} vào giỏ">+ Thêm vào giỏ</button>`}</article>`; }).join('')}</div>`).join('')
     || `<div class="card empty">${q ? 'Không tìm thấy sản phẩm phù hợp' : 'Chưa có sản phẩm'}</div>`;
@@ -136,7 +137,7 @@ function render() {
   const n = qtyTotal();
   $('#cartN').textContent = qtyf(n); $('#cartN').hidden = !n;
   $('#cartItems').innerHTML = [...cart].map(([id, qty]) => { const p = products.find(x => x.id === id);
-    return `<div class="ci"><div class="art" aria-hidden="true">${iconOf(catOf(p))}</div><div><div class="nm">${esc(p.name)}</div>
+    return `<div class="ci"><div class="art" aria-hidden="true"><img alt="" width="56" height="56" src="${catImgUrl(catOf(p))}"></div><div><div class="nm">${esc(p.name)}</div>
       <div class="muted">${p.market_price ? '~' : ''}${vnd(p.price)} / ${esc(p.unit)}</div>${p.market_price ? '<div class="tg">Giá tham khảo · chốt theo thời giá khi kho xác nhận</div>' : ''}<div class="ln">${stepper(p, qty)}<b>${vnd(Math.round(p.price * qty))}</b></div></div></div>`; }).join('')
     || '<div class="empty-cart"><i aria-hidden="true">🛒</i>Giỏ hàng đang trống<br><a href="/#shop">Chọn hàng ngay →</a></div>';
   $('#cartFoot').hidden = !n;

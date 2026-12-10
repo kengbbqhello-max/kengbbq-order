@@ -1,0 +1,251 @@
+{
+ "tables": {
+  "categories": [
+   {
+    "id": 1,
+    "name": "Thịt"
+   }
+  ],
+  "products": [
+   {
+    "id": 1,
+    "sku": "BCH",
+    "name": "Ba chỉ bò",
+    "unit": "kg",
+    "price": 300,
+    "cost": 200,
+    "stock": 4,
+    "low_stock": 5,
+    "active": 1,
+    "category_id": 1
+   },
+   {
+    "id": 2,
+    "sku": "RAU",
+    "name": "Rau muống",
+    "unit": "bó",
+    "price": 10,
+    "cost": 6,
+    "stock": 50,
+    "low_stock": 5,
+    "active": 1,
+    "category_id": 1
+   },
+   {
+    "id": 3,
+    "sku": "CU",
+    "name": "Hàng ế",
+    "unit": "cái",
+    "price": 5,
+    "cost": 3,
+    "stock": 20,
+    "low_stock": 0,
+    "active": 1,
+    "category_id": 1
+   }
+  ],
+  "orders": [
+   {
+    "id": 1,
+    "channel": "quay",
+    "status": "hoan_thanh",
+    "total": 3000,
+    "paid": 3000,
+    "created_at": "2026-12-08T05:00:00Z",
+    "updated_at": "2026-12-08T05:00:00Z",
+    "customer_id": 7,
+    "customer_name": "CN Quận 1"
+   },
+   {
+    "id": 2,
+    "channel": "online",
+    "status": "da_giao",
+    "total": 1500,
+    "paid": 0,
+    "created_at": "2026-12-09T05:00:00Z",
+    "updated_at": "2026-12-10T05:00:00Z",
+    "customer_id": 8,
+    "customer_name": "CN Thủ Đức"
+   },
+   {
+    "id": 3,
+    "channel": "online",
+    "status": "da_huy",
+    "total": 100,
+    "paid": 0,
+    "created_at": "2026-12-10T05:00:00Z",
+    "updated_at": "2026-12-11T05:00:00Z",
+    "customer_id": 8,
+    "customer_name": "CN Thủ Đức"
+   },
+   {
+    "id": 4,
+    "channel": "quay",
+    "status": "hoan_thanh",
+    "total": 900,
+    "paid": 900,
+    "created_at": "2026-12-01T05:00:00Z",
+    "updated_at": "2026-12-01T05:00:00Z",
+    "customer_id": 9,
+    "customer_name": "CN Bình Thạnh"
+   }
+  ],
+  "order_items": [
+   {
+    "id": 1,
+    "order_id": 1,
+    "product_id": 1,
+    "name": "Ba chỉ bò",
+    "sku": "BCH",
+    "price": 300,
+    "cost": 200,
+    "qty": 10,
+    "ordered_qty": null
+   },
+   {
+    "id": 2,
+    "order_id": 2,
+    "product_id": 1,
+    "name": "Ba chỉ bò",
+    "sku": "BCH",
+    "price": 300,
+    "cost": 200,
+    "qty": 3,
+    "ordered_qty": 5
+   },
+   {
+    "id": 3,
+    "order_id": 2,
+    "product_id": 2,
+    "name": "Rau muống",
+    "sku": "RAU",
+    "price": 10,
+    "cost": 6,
+    "qty": 50,
+    "ordered_qty": 50
+   },
+   {
+    "id": 4,
+    "order_id": 4,
+    "product_id": 1,
+    "name": "Ba chỉ bò",
+    "sku": "BCH",
+    "price": 300,
+    "cost": 200,
+    "qty": 3,
+    "ordered_qty": null
+   }
+  ],
+  "stock_ins": [
+   {
+    "id": 1,
+    "created_at": "2026-12-07T05:00:00Z",
+    "total": 2000,
+    "paid": 1000,
+    "supplier": "A"
+   }
+  ],
+  "stock_in_items": [
+   {
+    "id": 1,
+    "stock_in_id": 1,
+    "product_id": 1,
+    "qty": 12.5,
+    "cost": 160
+   }
+  ],
+  "stock_moves": [
+   {
+    "id": 1,
+    "product_id": 1,
+    "delta": -2,
+    "reason": "huy_hang",
+    "unit_cost": 200,
+    "created_at": "2026-12-12T05:00:00Z"
+   },
+   {
+    "id": 2,
+    "product_id": 1,
+    "delta": -1,
+    "reason": "dieu_chinh",
+    "unit_cost": 200,
+    "created_at": "2026-12-12T05:00:00Z"
+   },
+   {
+    "id": 3,
+    "product_id": 1,
+    "delta": 12.5,
+    "reason": "nhap_kho",
+    "created_at": "2026-12-07T05:00:00Z"
+   },
+   {
+    "id": 4,
+    "product_id": 1,
+    "delta": -10,
+    "reason": "ban_quay",
+    "created_at": "2026-12-08T05:00:00Z"
+   }
+  ],
+  "product_lots": [
+   {
+    "id": 1,
+    "product_id": 1,
+    "lot_sku": "BCH-261201",
+    "received_date": "2026-12-01",
+    "qty_left": 4
+   }
+  ],
+  "suppliers": [],
+  "payments": [
+   {
+    "id": 1,
+    "kind": "thu",
+    "source": "ban_quay",
+    "amount": 3000,
+    "created_at": "2026-12-08T05:00:00Z"
+   },
+   {
+    "id": 2,
+    "kind": "thu",
+    "source": "cong_no",
+    "amount": 500,
+    "created_at": "2026-12-10T05:00:00Z"
+   },
+   {
+    "id": 3,
+    "kind": "chi",
+    "source": "nhap_hang",
+    "amount": 1000,
+    "created_at": "2026-12-07T05:00:00Z"
+   },
+   {
+    "id": 4,
+    "kind": "thu",
+    "source": "ban_quay",
+    "amount": 900,
+    "created_at": "2026-12-01T05:00:00Z"
+   }
+  ],
+  "cash_entries": [
+   {
+    "id": 1,
+    "kind": "chi",
+    "category_name": "Lương nhân viên",
+    "method": "chuyen_khoan",
+    "amount": 5000,
+    "entry_at": "2026-12-12T05:00:00Z"
+   }
+  ],
+  "app_settings": [
+   {
+    "id": 1,
+    "key": "cash_opening",
+    "value": {
+     "as_of": "2026-12-01",
+     "tien_mat": 10000,
+     "chuyen_khoan": 2000
+    }
+   }
+  ]
+ }
+}

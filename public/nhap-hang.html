@@ -77,7 +77,7 @@ function totals() {
 function render() {
   $('#inLines').innerHTML = [...lines.values()].map(l => `<tr><td>${esc(l.p.name)}<div class="muted">${esc(l.p.sku)}${l.p.market_price ? ' · <span class="badge warn">Thời giá</span>' : ''}</div></td>
     <td class="num">${l.p.stock} ${esc(l.p.unit)}</td>
-    <td class="num"><input class="qty-in" type="number" min="0.001" step="0.001" max="1000000" value="${l.qty}" data-qty="${l.p.id}" aria-label="Số lượng nhập ${esc(l.p.name)}"></td>
+    <td class="num"><input class="qty-in" type="number" min="0.1" step="0.1" max="1000000" value="${l.qty}" data-qty="${l.p.id}" aria-label="Số lượng nhập ${esc(l.p.name)}"></td>
     <td class="num"><input class="cost-in ${l.p.market_price ? 'mk' : ''}" type="number" min="0" step="1" value="${l.cost}" data-cost="${l.p.id}" aria-label="Giá nhập ${esc(l.p.name)}"
       ${l.p.market_price ? `placeholder="Nhập giá" title="Giá gần nhất: ${vnd(l.p.cost)}"` : ''}></td>
     <td class="num" data-line="${l.p.id}">${vnd(Math.round(l.qty * (Number(l.cost) || 0)))}</td>
@@ -87,7 +87,7 @@ function render() {
 }
 function addLine(p) {
   const l = lines.get(p.id) || { p, qty: 0, cost: p.market_price ? '' : p.cost }; // thời giá: bắt buộc nhập giá lúc nhập
-  l.qty = Math.round((l.qty + 1) * 1000) / 1000; lines.set(p.id, l); render();
+  l.qty = Math.round((l.qty + 1) * 10) / 10; lines.set(p.id, l); render();
   const msg = `+1 ${p.name} (đang nhập ${qtyf(l.qty)})`;
   toast(msg);
   return msg; // hiện trên màn quét liên tục
@@ -97,7 +97,7 @@ addProductScan($('#inScan'), addLine); // camera giữ mở, quét liên tục
 
 $('#inLines').oninput = e => {
   const d = e.target.dataset, l = lines.get(Number(d.qty || d.cost)); if (!l) return;
-  if (d.qty) l.qty = Math.max(0.001, numq(e.target.value)); else l.cost = e.target.value === '' ? '' : num(e.target.value);
+  if (d.qty) l.qty = Math.max(0.1, numq(e.target.value)); else l.cost = e.target.value === '' ? '' : num(e.target.value);
   $(`[data-line="${l.p.id}"]`).textContent = vnd(Math.round(l.qty * (Number(l.cost) || 0))); totals();
 };
 $('#inLines').onclick = e => { if (e.target.dataset.del) { lines.delete(Number(e.target.dataset.del)); render(); } };
@@ -139,7 +139,7 @@ const open = safe(async id => {
     <div style="overflow-x:auto"><table><thead><tr><th>Sản phẩm</th><th>Lô</th><th class="num">SL</th><th class="num">Giá nhập</th><th class="num">Thành tiền</th><th class="num">SL trả NCC</th></tr></thead><tbody>
       ${s.items.map((i, n) => `<tr><td>${esc(i.name)}<div class="muted">${esc(i.sku)}</div></td><td><code>${esc(i.lot_sku || '')}</code></td><td class="num">${qtyf(i.qty)}</td>
         <td class="num">${vnd(i.cost)}</td><td class="num">${vnd(Math.round(i.cost * i.qty))}</td>
-        <td class="num"><input class="qty-in" type="number" min="0" step="0.001" max="${i.qty}" value="0" data-ret="${n}" aria-label="Số lượng trả ${esc(i.name)}" ${i.qty ? '' : 'disabled'}></td></tr>`).join('')}
+        <td class="num"><input class="qty-in" type="number" min="0" step="0.1" max="${i.qty}" value="0" data-ret="${n}" aria-label="Số lượng trả ${esc(i.name)}" ${i.qty ? '' : 'disabled'}></td></tr>`).join('')}
     </tbody><tfoot>
       <tr><td colspan="4">Tiền hàng</td><td class="num">${vnd(s.goods_total)}</td><td></td></tr>
       <tr><td colspan="4">Phí ship</td><td class="num">${vnd(s.ship_fee)}</td><td></td></tr>

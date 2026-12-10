@@ -229,3 +229,8 @@ body.shop ::selection { background: rgba(224, 138, 60, .45); }
 /* trang đăng nhập khách (cùng chế độ tối) */
 body.auth.shop .auth-pane { background: transparent; }
 body.auth.shop .auth-hero { background: linear-gradient(135deg, #7d5439 0%, #4c382a 45%, #1f160f 100%); }
+
+/* v13: ảnh phân loại trên web đặt hàng (sản phẩm cùng phân loại dùng chung 1 ảnh) */
+.pc .art.has-img { aspect-ratio: 16 / 10; padding: 0; overflow: hidden; }
+.pc .art img, .ci .art img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: inherit; }
+.ci .art { overflow: hidden; padding: 0; }

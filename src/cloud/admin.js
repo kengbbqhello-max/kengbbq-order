@@ -82,7 +82,7 @@ async function returnLines(db, items, rows) {
   if (!Array.isArray(items)) throw new HttpError(400, 'Chọn sản phẩm cần trả');
   const lines = [];
   for (const i of items.filter(i => Number(i.qty) > 0)) {
-    const productId = int(i.product_id, 'Sản phẩm', 1), qty = dec(i.qty, 'Số lượng trả', 0.001, 1e6);
+    const productId = int(i.product_id, 'Sản phẩm', 1), qty = dec(i.qty, 'Số lượng trả', 0.1, 1e6);
     const row = rows.find(r => r.product_id === productId);
     if (!row) throw new HttpError(400, 'Sản phẩm không có trong chứng từ');
     const name = (await db.get('SELECT name FROM products WHERE id = ?', productId)).name;
@@ -408,7 +408,7 @@ export function createAdminApp(env = {}) {
   app.post('/api/stock-ins', need('admin', 'kho'), async (req, res) => {
     const { db } = req, b = req.body ?? {};
     if (!Array.isArray(b.items) || !b.items.length || b.items.length > 200) throw new HttpError(400, 'Phiếu nhập cần từ 1 đến 200 dòng');
-    const items = b.items.map(i => ({ product_id: int(i.product_id, 'Sản phẩm', 1), qty: dec(i.qty, 'Số lượng nhập', 0.001, 1e6),
+    const items = b.items.map(i => ({ product_id: int(i.product_id, 'Sản phẩm', 1), qty: dec(i.qty, 'Số lượng nhập', 0.1, 1e6),
       cost: i.cost === undefined || i.cost === null || i.cost === '' ? null : int(i.cost, 'Giá nhập', 0, 1e12) }));
     const shipFee = int(b.ship_fee ?? 0, 'Phí ship', 0, 1e12);
     const supplierId = b.supplier_id ? int(b.supplier_id, 'Nhà cung cấp', 1) : null;
@@ -481,7 +481,7 @@ export function createAdminApp(env = {}) {
   app.post('/api/stock-writeoff', need('admin', 'kho'), async (req, res) => {
     const b = req.body ?? {};
     const productId = int(b.product_id, 'Sản phẩm', 1);
-    const qty = dec(b.qty, 'Số lượng hủy', 0.001, 1e6);
+    const qty = dec(b.qty, 'Số lượng hủy', 0.1, 1e6);
     const note = str(b.note, 'lý do hủy', { required: true, max: 500 });
     const stock = await req.db.tx(t => moveStock(t, productId, -qty, 'huy_hang', { note, userId: req.user.id }));
     res.json({ stock });
@@ -543,7 +543,7 @@ export function createAdminApp(env = {}) {
       await addPayment(t, 'thu', { customerId: cust?.id ?? null, orderId: id, amount: Math.min(paid, total), note: 'Bán tại quầy', userId: req.user.id, source: 'ban_quay' });
       // Trừ kho theo từng dòng quét: dòng có lot_id (quét tem lô) trừ đúng lô đó, còn lại xuất FIFO.
       for (const i of b.items)
-        await moveStock(t, Number(i.product_id), -dec(i.qty, 'Số lượng', 0.001, 999999), 'ban_quay', { orderId: id, userId: req.user.id, lotId: i.lot_id ? int(i.lot_id, 'Lô', 1) : null });
+        await moveStock(t, Number(i.product_id), -dec(i.qty, 'Số lượng', 0.1, 999999), 'ban_quay', { orderId: id, userId: req.user.id, lotId: i.lot_id ? int(i.lot_id, 'Lô', 1) : null });
       await t.run('UPDATE orders SET stock_taken = 1 WHERE id = ?', id);
       return id;
     });

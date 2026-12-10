@@ -24,37 +24,37 @@ test('số lượng lẻ: nhập, bán (tiền làm tròn từng dòng), trả, 
   assert.equal((await call('/api/stock-ins/' + si.id)).data.goods_total, 1020000, 'tiền nhập = 10,2 × 100.000');
   assert.equal(await stock(), 10.5);
   // bán lẻ
-  const sale = (await post('/api/pos/checkout', { items: [{ product_id: p.id, qty: 1.375 }] })).data;
-  assert.equal((await call('/api/orders/' + sale.id)).data.total, 440000, '1,375 × 320.000');
-  assert.equal(await stock(), 9.125);
-  const s2 = (await post('/api/pos/checkout', { items: [{ product_id: p.id, qty: 0.333 }] })).data;
-  assert.equal((await call('/api/orders/' + s2.id)).data.total, 106560, '0,333 × 320.000 = 106.560');
+  const sale = (await post('/api/pos/checkout', { items: [{ product_id: p.id, qty: 1.4 }] })).data;
+  assert.equal((await call('/api/orders/' + sale.id)).data.total, 448000, '1,4 × 320.000');
+  assert.equal(await stock(), 9.1);
+  const s2 = (await post('/api/pos/checkout', { items: [{ product_id: p.id, qty: 0.3 }] })).data;
+  assert.equal((await call('/api/orders/' + s2.id)).data.total, 96000, '0,3 × 320.000');
   // từ chối: quá 3 chữ số, chữ, âm, 0, vượt tồn
-  for (const q of [1.5555, 'abc', -1, 0, '']) assert.equal((await post('/api/pos/checkout', { items: [{ product_id: p.id, qty: q }] })).status, 400, `qty=${q}`);
+  for (const q of [1.55, 1.375, 'abc', -1, 0, '']) assert.equal((await post('/api/pos/checkout', { items: [{ product_id: p.id, qty: q }] })).status, 400, `qty=${q}`);
   assert.equal((await post('/api/pos/checkout', { items: [{ product_id: p.id, qty: 50.5 }] })).status, 409, 'không đủ hàng');
-  assert.equal(await stock(), 8.792);
-  // trả hàng một phần lẻ: 0,125 kg × 320.000 = 40.000
-  const ret = await post(`/api/orders/${sale.id}/return`, { items: [{ product_id: p.id, qty: 0.125 }] });
-  assert.equal(ret.status, 200); assert.equal(ret.data.total, 400000); assert.equal(await stock(), 8.917);
+  assert.equal(await stock(), 8.8);
+  // trả hàng một phần lẻ: 0,1 kg × 320.000 = 32.000
+  const ret = await post(`/api/orders/${sale.id}/return`, { items: [{ product_id: p.id, qty: 0.1 }] });
+  assert.equal(ret.status, 200); assert.equal(ret.data.total, 416000); assert.equal(await stock(), 8.9);
   assert.equal((await post(`/api/orders/${sale.id}/return`, { items: [{ product_id: p.id, qty: 5 }] })).status, 400, 'trả quá số đã mua');
   // hủy hàng và kiểm kho lẻ
-  assert.equal((await post('/api/stock-writeoff', { product_id: p.id, qty: 0.417, note: 'hỏng' })).data.stock, 8.5);
-  assert.equal((await post('/api/stock-adjust', { product_id: p.id, new_stock: 8.25, note: 'kiểm' })).data.stock, 8.25);
+  assert.equal((await post('/api/stock-writeoff', { product_id: p.id, qty: 0.4, note: 'hỏng' })).data.stock, 8.5);
+  assert.equal((await post('/api/stock-adjust', { product_id: p.id, new_stock: 8.2, note: 'kiểm' })).data.stock, 8.2);
   const mv = (await call('/api/stock-moves?product_id=' + p.id)).data; const last = mv[0] ?? mv.rows?.[0];
-  assert.equal(Math.round(((last.delta ?? 0)) * 1000) / 1000, -0.25, 'lịch sử kho ghi đúng số lẻ');
+  assert.equal(Math.round(((last.delta ?? 0)) * 1000) / 1000, -0.3, 'lịch sử kho ghi đúng số lẻ');
 });
 
 test('số lượng lẻ: lô FIFO, báo cáo tồn kho, xuất dữ liệu, nhập từ file', async () => {
   const lots = (await call(`/api/products/${p.id}/lots`)).data;
   const left = Math.round(lots.reduce((s, l) => s + l.qty_left, 0) * 1000) / 1000;
-  assert.ok(left <= 8.25 && left >= 0, 'tổng lô không vượt tồn'); assert.ok(lots.every(l => l.qty_left >= 0));
+  assert.ok(left <= 8.2 && left >= 0, 'tổng lô không vượt tồn'); assert.ok(lots.every(l => l.qty_left >= 0));
   const r = (await call('/api/stock/report')).data.rows.find(x => x.sku === 'BCH');
-  assert.equal(r.ton_cuoi, 8.25); assert.equal(Math.round((r.ton_dau + r.nhap - r.xuat) * 1000) / 1000, r.ton_cuoi, 'tồn đầu + nhập − xuất = tồn cuối với số lẻ');
+  assert.equal(r.ton_cuoi, 8.2); assert.equal(Math.round((r.ton_dau + r.nhap - r.xuat) * 1000) / 1000, r.ton_cuoi, 'tồn đầu + nhập − xuất = tồn cuối với số lẻ');
   assert.equal(r.nhap_kho, 10.5);
   const ex = (await call('/api/export/lich_su_kho')).data;
-  assert.ok(ex.rows.some(x => x.so_luong_thay_doi === -1.375), 'xuất dữ liệu giữ số lẻ');
+  assert.ok(ex.rows.some(x => x.so_luong_thay_doi === -1.4), 'xuất dữ liệu giữ số lẻ');
   assert.equal((await call('/api/export/catalog')).data.datasets.find(d => d.key === 'lich_su_kho').columns.find(c => c.key === 'so_luong_thay_doi').type, 'qty');
-  const imp = (await post('/api/products/import', { rows: [{ sku: 'BCH', stock: 12.75, low_stock: 2.5 }, { sku: 'NEW', name: 'Sườn', price: 1000, stock: 3.5 }, { sku: 'BAD', name: 'x', price: 1, stock: 1.2345 }], apply: true })).data;
+  const imp = (await post('/api/products/import', { rows: [{ sku: 'BCH', stock: 12.7, low_stock: 2.5 }, { sku: 'NEW', name: 'Sườn', price: 1000, stock: 3.5 }, { sku: 'BAD', name: 'x', price: 1, stock: 1.25 }], apply: true })).data;
   assert.deepEqual(imp.rows.map(x => x.action), ['sua', 'them', 'loi']);
-  assert.equal(await stock(), 12.75);
+  assert.equal(await stock(), 12.7);
 });

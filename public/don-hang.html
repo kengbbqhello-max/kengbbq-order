@@ -11,6 +11,7 @@
   .pay-choice { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
   .pay-choice label { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; color: var(--text); font-size: .95rem; cursor: pointer; margin: 0; }
   .pay-choice label:has(input:checked) { border-color: var(--brand); background: var(--brand-weak); font-weight: 600; }
+  .pick li { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px dashed var(--line); } .pick li.done { color: #2f7a3e; } .pick ul { list-style: none; margin: 8px 0 0; padding: 0; }
   .box2 { background: var(--brown-50); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-top: 14px; }
   tr.changed td { background: #fff7ef; }
   #bill { display: none; }
@@ -52,7 +53,8 @@
 <dialog id="dlg"><div id="detail"></div><p style="text-align:right;margin-bottom:0"><button id="close">Đóng</button></p></dialog>
 <div id="bill"></div>
 <script type="module">
-import { $, api, vnd, esc, time, badge, toast, safe, initPage, BRAND, payBadge, enableBulkDelete } from '/app.js';
+import { $, api, vnd, esc, time, badge, toast, safe, initPage, BRAND, payBadge, enableBulkDelete, lookupFast } from '/app.js';
+import { scan } from '/scanner.js';
 const me = await initPage();
 const ACTIONS = {
   da_xac_nhan: [['dang_giao', 'Bắt đầu giao', 'primary'], ['da_giao', 'Đã giao', ''], ['da_huy', 'Hủy đơn (hoàn kho)', 'danger']],
@@ -73,6 +75,14 @@ const load = safe(async () => {
     || '<tr><td colspan="8" class="empty">Không có đơn nào</td></tr>';
 });
 
+// ---- Soạn hàng đơn khách đặt: quét mã vạch từng sản phẩm để đối chiếu với đơn. Lưu tạm trong trình duyệt (không ghi vào đơn).
+const PICK_STATUS = ['cho_xac_nhan', 'da_xac_nhan', 'dang_giao'];
+const pickKey = id => 'pick_' + id;
+const pickGet = id => { try { return JSON.parse(sessionStorage.getItem(pickKey(id)) || '{}'); } catch { return {}; } };
+const pickNeed = (o, i) => (o.status === 'cho_xac_nhan' ? i.ordered_qty : i.qty);
+const pickLines = (o, got) => o.items.map(i => { const need = pickNeed(o, i), n = got[i.product_id] || 0; return `<li class="${n >= need ? 'done' : ''}" data-pl="${i.product_id}"><input type="checkbox" data-pk="${i.product_id}" ${n >= need ? 'checked' : ''} aria-label="Đã soạn ${esc(i.name)}"> <span style="flex:1">${esc(i.name)} <span class="muted">${esc(i.sku)}</span></span><b>${qtyf(Math.min(n, need))}/${qtyf(need)}</b></li>`; }).join('');
+const pickDone = (o, got) => o.items.every(i => (got[i.product_id] || 0) >= pickNeed(o, i));
+
 const open = safe(async id => {
   const o = current = await api('/api/orders/' + id);
   const confirming = o.status === 'cho_xac_nhan';
@@ -84,13 +94,14 @@ const open = safe(async id => {
     ${o.channel === 'online' || o.customer_id ? `<p><b>${esc(o.customer_name)}</b> · <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a><br>${esc(o.address)}
       ${o.note ? `<br><i>Ghi chú: ${esc(o.note)}</i>` : ''}</p>` : ''}
     ${confirming && o.items.some(i => i.market_price) ? '<p class="badge warn" style="white-space:normal;margin-right:6px">Có sản phẩm thời giá: nhập đơn giá chốt ở ô viền cam (đang điền sẵn giá gần nhất).</p>' : ''}
+    ${o.channel === 'online' && PICK_STATUS.includes(o.status) ? `<div class="box2 pick" id="pickBox"><div class="row" style="align-items:center"><b style="flex:1">📦 Soạn hàng <span class="muted" id="pickSum"></span></b><button class="primary" id="pickBtn" type="button">📷 Quét mã để soạn</button></div><ul id="pickList">${pickLines(o, pickGet(o.id))}</ul></div>` : ''}
     ${confirming ? '<p class="badge warn" style="white-space:normal">Khách đặt không giới hạn theo tồn kho. SL giao thực tế đã điền sẵn tối đa bằng tồn hiện có (dòng tô đỏ là thiếu hàng) — kiểm lại, sửa nếu cần (0 = không giao), rồi bấm Xác nhận.</p>' : ''}
     <div style="overflow-x:auto"><table><thead><tr><th>Sản phẩm</th><th class="num">SL đặt</th>${confirming ? '<th class="num">Tồn kho</th>' : ''}<th class="num">${confirming ? 'SL giao thực tế' : 'SL giao'}</th><th class="num">Đơn giá</th><th class="num">Thành tiền</th>${canReturn ? '<th class="num">SL trả</th>' : ''}</tr></thead><tbody>
       ${o.items.map((i, n) => { if (confirming) i.qty = Math.min(i.ordered_qty, Math.max(0, i.stock)); return i; }).map((i, n) => `<tr class="${i.qty !== i.ordered_qty ? 'changed' : ''}"><td>${esc(i.name)}<div class="muted">${esc(i.sku)}</div></td>
         <td class="num">${qtyf(i.ordered_qty)}</td>${confirming ? `<td class="num ${i.stock < i.ordered_qty ? 'minus' : ''}">${qtyf(i.stock)}</td>` : ''}
-        <td class="num">${confirming ? `<input class="qty-in" type="number" min="0" step="0.001" max="9999" value="${i.qty}" data-n="${n}" aria-label="Số lượng giao thực tế ${esc(i.name)}">` : i.qty}</td>
+        <td class="num">${confirming ? `<input class="qty-in" type="number" min="0" step="0.1" max="9999" value="${i.qty}" data-n="${n}" aria-label="Số lượng giao thực tế ${esc(i.name)}">` : i.qty}</td>
         <td class="num">${confirming && i.market_price ? `<input class="price-in" inputmode="numeric" value="${i.price}" data-pn="${n}" aria-label="Đơn giá thời giá ${esc(i.name)}"><div class="muted">thời giá</div>` : vnd(i.price)}</td><td class="num" data-line="${n}">${vnd(Math.round(i.price * i.qty))}</td>
-        ${canReturn ? `<td class="num"><input class="ret-in" type="number" min="0" step="0.001" max="${i.qty}" value="0" data-ret="${n}" aria-label="Số lượng trả ${esc(i.name)}" ${i.qty ? '' : 'disabled'}></td>` : ''}</tr>`).join('')}
+        ${canReturn ? `<td class="num"><input class="ret-in" type="number" min="0" step="0.1" max="${i.qty}" value="0" data-ret="${n}" aria-label="Số lượng trả ${esc(i.name)}" ${i.qty ? '' : 'disabled'}></td>` : ''}</tr>`).join('')}
     </tbody><tfoot><tr><th colspan="${confirming ? 5 : 4}">Tổng cộng${noDebt(o.status) ? '' : ` · đã trả ${vnd(Math.min(o.paid, o.total))}`}</th><th class="num" id="dTotal">${vnd(o.items.reduce((s, i) => s + Math.round(i.price * i.qty), 0))}</th>${canReturn ? '<th></th>' : ''}</tr></tfoot></table></div>
     ${confirming ? `<div class="pay-choice"><label><input type="radio" name="pay" value="unpaid" checked> Chưa thanh toán (khách trả sau / COD)</label>
       <label><input type="radio" name="pay" value="paid"> Đã thanh toán</label></div>` : ''}
@@ -104,8 +115,28 @@ const open = safe(async id => {
       ${(ACTIONS[o.status] || []).map(([s, label, cls]) => `<button class="${cls}" data-to="${s}">${label}</button>`).join('')}
       ${o.status !== 'cho_xac_nhan' && o.status !== 'da_huy' ? '<button id="billA4">🖨 In phiếu giao (A4)</button><button id="bill80">🖨 In bill 80mm</button>' : ''}
     </p>`;
+  if ($('#pickBox')) bindPick(o);
   if (!$('#dlg').open) $('#dlg').showModal();
 });
+
+function bindPick(o) {
+  const got = pickGet(o.id), save = () => sessionStorage.setItem(pickKey(o.id), JSON.stringify(got));
+  const refresh = () => { $('#pickList').innerHTML = pickLines(o, got); const n = o.items.filter(i => (got[i.product_id] || 0) >= pickNeed(o, i)).length; $('#pickSum').textContent = `· đã đủ ${n}/${o.items.length} dòng${n === o.items.length ? ' ✔' : ''}`; };
+  refresh();
+  $('#pickList').onchange = e => { const pid = Number(e.target.dataset.pk); if (!pid) return; const i = o.items.find(x => x.product_id === pid); got[pid] = e.target.checked ? pickNeed(o, i) : 0; save(); refresh(); };
+  $('#pickBtn').onclick = safe(async () => {
+    await scan({ continuous: true, onCode: async code => {
+      const p = await lookupFast(code);
+      if (!p) return { ok: false, text: `Không có sản phẩm mã ${code}` };
+      const i = o.items.find(x => x.product_id === p.id);
+      if (!i) return { ok: false, text: `${p.name} KHÔNG có trong đơn này` };
+      const need = pickNeed(o, i), n = got[p.id] || 0;
+      if (n >= need) return { ok: false, text: `${p.name}: đã đủ ${qtyf(need)}, không lấy thêm` };
+      got[p.id] = Math.min(need, Math.round((n + 1) * 1000) / 1000); save(); refresh(); // hàng bán theo kg lẻ: 1 lần quét = đủ dòng nếu đặt dưới 1
+      return { ok: true, text: `${p.name}: ${qtyf(got[p.id])}/${qtyf(need)}${pickDone(o, got) ? ' · ĐÃ SOẠN ĐỦ ĐƠN ✔' : ''}` };
+    } });
+  });
+}
 
 // Cập nhật thành tiền khi nhân viên sửa số lượng giao hoặc đơn giá thời giá.
 const num0 = v => Math.max(0, Math.floor(Number(String(v).replace(/D/g, '')) || 0));

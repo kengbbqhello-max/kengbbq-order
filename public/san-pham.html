@@ -45,7 +45,7 @@
     </div>
     <div class="row">
       <div><label for="unit">Đơn vị</label><input id="unit" value="cái" maxlength="20"></div>
-      <div><label for="min">Tồn tối thiểu (min) *</label><input id="min" type="number" min="0" step="0.001" required placeholder="VD: 10"></div>
+      <div><label for="min">Tồn tối thiểu (min) *</label><input id="min" type="number" min="0" step="0.1" required placeholder="VD: 10"></div>
       <div><label><input type="checkbox" id="active" style="width:auto" checked> Đang bán</label></div>
     </div>
     <p style="background:var(--brown-50);border-radius:14px;padding:12px 14px"><label style="display:flex;gap:8px;align-items:center;color:var(--text);font-size:.95rem;margin:0">
@@ -64,7 +64,7 @@
   <p style="text-align:right"><button type="button" id="catClose">Đóng</button></p>
 </dialog>
 <script type="module">
-import { $, api, vnd, esc, toast, safe, initPage, refreshAlerts, enableBulkDelete } from '/app.js';
+import { $, api, vnd, esc, toast, safe, initPage, refreshAlerts, enableBulkDelete, catThumb } from '/app.js';
 const me = await initPage();
 const canEdit = ['admin', 'kho'].includes(me.role);
 if (canEdit) document.querySelectorAll('.editor').forEach(el => (el.hidden = false));
@@ -98,10 +98,10 @@ const load = safe(async () => {
   let prevCat;
   $('#list').innerHTML = list.map(p => {
     const g = group(p.category_id), i = g.indexOf(p);
-    const head = p.category_id !== prevCat ? `<tr class="group"><td colspan="8">${p.category_id ? esc(catOf(p.category_id)) : 'Chưa phân loại'} <span class="muted">· ${g.length} sản phẩm</span></td></tr>` : '';
+    const head = p.category_id !== prevCat ? `<tr class="group"><td colspan="8"><div class="pname">${catThumb(p.category_id ? catOf(p.category_id) : '', 'lg')}<span>${p.category_id ? esc(catOf(p.category_id)) : 'Chưa phân loại'} <span class="muted">· ${g.length} sản phẩm</span></span></div></td></tr>` : '';
     prevCat = p.category_id;
     return head + `<tr class="${p.stock <= p.low_stock && p.active ? 'low' : ''}" style="${p.active ? '' : 'opacity:.5'}"><td>${esc(p.sku)}</td><td>${esc(p.barcode || '')}</td>
-    <td>${esc(p.name)} <span class="muted">/ ${esc(p.unit)}</span>${p.active ? '' : ' <span class="badge">Ngừng bán</span>'}${p.market_price ? ' <span class="badge warn" title="Giá theo thời giá">Thời giá</span>' : ''}</td>
+    <td><div class="pname">${catThumb(p.category_id ? catOf(p.category_id) : '', 'sm')}<span>${esc(p.name)} <span class="muted">/ ${esc(p.unit)}</span>${p.active ? '' : ' <span class="badge">Ngừng bán</span>'}${p.market_price ? ' <span class="badge warn" title="Giá theo thời giá">Thời giá</span>' : ''}</span></div></td>
     <td class="num">${p.market_price ? '<span class="muted">~</span> ' : ''}${vnd(p.price)}</td>${canEdit ? `<td class="num">${p.market_price ? '<span class="muted">~</span> ' : ''}${vnd(p.cost)}</td>` : ''}
     <td class="num ${p.stock <= p.low_stock ? 'minus' : ''}">${p.stock === 0 ? '<span class="badge bad">Hết hàng</span>' : p.stock <= p.low_stock ? '⚠ ' + qtyf(p.stock) : qtyf(p.stock)}</td><td class="num muted">${qtyf(p.low_stock)}</td>
     <td style="white-space:nowrap">${canMove ? `<span class="mv"><button class="sm" data-mv="-1" data-id="${p.id}" aria-label="Đưa ${esc(p.name)} lên" ${i ? '' : 'disabled'}>▲</button><button class="sm" data-mv="1" data-id="${p.id}" aria-label="Đưa ${esc(p.name)} xuống" ${i < g.length - 1 ? '' : 'disabled'}>▼</button></span> ` : ''}
