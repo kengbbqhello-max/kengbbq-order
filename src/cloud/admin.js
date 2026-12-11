@@ -701,7 +701,7 @@ export function createAdminApp(env = {}) {
 
   // ---------- dashboard (admin) ----------
   app.get('/api/dashboard', need('admin'), async (req, res) => {
-    const { db } = req, days = int(req.query.days ?? 30, 'Số ngày', 1, 366);
+    const { db } = req, days = int(req.query.days ?? 30, 'Số ngày', 1, 3660);
     // Ngày tính theo giờ Việt Nam (UTC+7). Đơn online tính doanh thu vào ngày giao (updated_at của trạng thái da_giao).
     const doneAt = "CASE o.channel WHEN 'online' THEN o.updated_at ELSE o.created_at END";
     const doneDay = vnDay(`(${doneAt})`);

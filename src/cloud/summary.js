@@ -5,7 +5,7 @@ const vnDay = ms => new Date(ms + 7 * 3600e3).toISOString().slice(0, 10);
 const VN = "'Asia/Ho_Chi_Minh'";
 
 export async function khoSummary(db, days = 7) {
-  const d = Math.min(Math.max(Number(days) || 7, 1), 90), now = Date.now(), today = vnDay(now), lower = vnDay(now - d * 86400e3);
+  const d = Math.min(Math.max(Number(days) || 7, 1), 3660), now = Date.now(), today = vnDay(now), lower = vnDay(now - d * 86400e3);
   const done = "o.status IN ('hoan_thanh','da_giao')", doneAt = "CASE o.channel WHEN 'online' THEN o.updated_at ELSE o.created_at END";
   const day = `to_char((${doneAt}) AT TIME ZONE ${VN}, 'YYYY-MM-DD')`, inRange = `${done} AND ${day} > ?`, todayCond = `${done} AND ${day} = ?`;
   const kpi = (cond, p) => db.get(`SELECT COUNT(DISTINCT o.id) orders, COALESCE(SUM(i.price * i.qty), 0) revenue, COALESCE(SUM((i.price - i.cost) * i.qty), 0) profit FROM orders o JOIN order_items i ON i.order_id = o.id WHERE ${cond}`, p);
