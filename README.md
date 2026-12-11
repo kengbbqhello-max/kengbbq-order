@@ -177,3 +177,8 @@ public-shop/     trang của web đặt hàng (cần tài khoản khách)
 public/logo.png  logo Kẻng BBQ
 test/            bài test
 ```
+
+## Sao lưu và khôi phục (cả chuỗi, dùng chung mọi trang)
+- Tự động: tác vụ Windows chạy `scripts/sao-luu.mjs` mỗi giờ, chỉ sao lưu khi bản gần nhất quá chu kỳ. Đổi chu kỳ: `node scripts/dat-lich-sao-luu.mjs 6h|12h|24h|48h|7d` (xem: `... xem`). Mặc định 48 giờ.
+- Ngay lập tức: hub tổng, tab **Sao lưu** → file `.kbbak` mã hóa bằng mật khẩu (PBKDF2 + AES-GCM, mã hóa ngay trong trình duyệt).
+- Khôi phục: `node scripts/khoi-phuc.mjs <file>` (xem trước), `--db "<địa chỉ>"` (so với đích), thêm `--thuc-hien` mới ghi. Một giao dịch, bảng đích đã có dữ liệu thì bỏ qua, giữ nguyên id, đặt lại bộ đếm.

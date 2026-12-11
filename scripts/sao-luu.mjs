@@ -8,7 +8,8 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 
 const FORCE = process.argv.includes('--force');
-const EVERY_MS = 48 * 3600e3;
+import { everyHours } from './dat-lich-sao-luu.mjs'; // chu kỳ do người dùng đặt (mặc định 48 giờ)
+const EVERY_MS = everyHours() * 3600e3;
 const PAGE = 2000;
 const DIR = process.env.KENG_BACKUP_DIR || join(homedir(), 'Documents', 'KengBBQ-SaoLuu');
 const CRED = process.env.KENG_BACKUP_CRED || join(process.env.APPDATA || join(homedir(), 'AppData', 'Roaming'), 'KengBBQ', 'backup-credentials.json');
@@ -22,7 +23,7 @@ const log = msg => { const line = `${vnNow()}  ${msg}`; console.log(line); try {
 const backups = () => readdirSync(DIR).filter(f => /^sao-luu-\d{4}-\d\d-\d\d_\d\d-\d\d(-\d\d)?\.json$/.test(f)).map(f => ({ f, t: statSync(join(DIR, f)).mtimeMs })).sort((a, b) => b.t - a.t);
 const last = backups()[0];
 if (!FORCE && last && Date.now() - last.t < EVERY_MS) {
-  console.log(`Chưa tới hạn: bản gần nhất ${last.f} (${Math.round((Date.now() - last.t) / 3600e3)} giờ trước), sao lưu lại sau 48 giờ.`);
+  console.log(`Chưa tới hạn: bản gần nhất ${last.f} (${Math.round((Date.now() - last.t) / 3600e3)} giờ trước), sao lưu lại sau ${everyHours()} giờ.`);
   process.exit(0);
 }
 
