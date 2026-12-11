@@ -27,6 +27,7 @@ await pg.exec(readFileSync('supabase/04-nhat-ky-xoa.sql', 'utf8')); // nhật k�
 await pg.exec(readFileSync('supabase/06-thu-chi.sql', 'utf8')); // sổ thu chi + sổ tiền
 await pg.exec(readFileSync('supabase/07-so-luong-thap-phan.sql', 'utf8')); // số lượng thập phân (kg lẻ)
 await pg.exec(readFileSync('supabase/09-sua-don.sql', 'utf8')); // nhật ký sửa đơn
+await pg.exec(readFileSync('supabase/10-qr-chi-nhanh.sql', 'utf8')); // nối khách với chi nhánh KIỂM KHO CN
 // Vài phiếu thu chi mẫu để xem trang Thu chi / Dòng tiền / Xuất dữ liệu
 for (const [kind, cat, amount, method, party, note, daysAgo] of [['thu', 'Vốn góp / đầu tư', 20000000, 'chuyen_khoan', 'Chủ quán', 'Vốn ban đầu', 6], ['chi', 'Thuê mặt bằng', 8000000, 'chuyen_khoan', 'Chủ nhà', 'Tiền thuê tháng 12', 5], ['chi', 'Điện nước', 1350000, 'tien_mat', 'EVN', 'Tiền điện tháng 11', 3], ['chi', 'Vận chuyển', 120000, 'tien_mat', 'Bác xe ôm', 'Giao hàng gấp', 1]])
   await pg.query(`insert into cash_entries (code, entry_at, kind, category_id, category_name, method, amount, counterparty, note, user_id) select 'DEMO' || (select coalesce(max(id), 0) + 1 from cash_entries), now() - ($7 || ' days')::interval, $1, id, name, $3, $4, $5, $6, 1 from cash_categories where name = $2`, [kind, cat, method, amount, party, note, String(daysAgo)]);
@@ -54,12 +55,13 @@ const serveFile = candidates => {
 };
 const readdirSafe = p => { try { return readdirSync(p).length >= 0; } catch { return false; } }; // true nếu là thư mục
 
+const OFF = Number(process.env.DEMO_OFFSET || 0); // dịch cổng khi cổng mặc định đang bận (vd DEMO_OFFSET=30 → 3130/3131)
 const sites = {
-  admin: { port: 3100, env: { APP_MODE: 'admin', SHOP_URL: 'http://localhost:3101' }, assets: p =>
+  admin: { port: 3100 + OFF, env: { APP_MODE: 'admin', SHOP_URL: 'http://localhost:' + (3101 + OFF), SYNC_SECRET: 'demo-sync-secret', KIEMKHO_URL: 'http://localhost:3531' }, assets: p =>
     p === '/vendor/zxing-wasm-reader.js' ? serveFile(['node_modules/zxing-wasm/dist/iife/reader/index.js'])
     : p === '/vendor/zxing_reader.wasm' ? serveFile(['node_modules/zxing-wasm/dist/reader/zxing_reader.wasm'])
     : serveFile([`public${p}`, `public${p}.html`]) },
-  shop: { port: 3101, env: { APP_MODE: 'shop' }, assets: p =>
+  shop: { port: 3101 + OFF, env: { APP_MODE: 'shop' }, assets: p =>
     serveFile(p === '/' ? ['public-shop/index.html'] : [`public-shop${p}`, `public-shop${p}.html`, `public${p}`]) },
 };
 

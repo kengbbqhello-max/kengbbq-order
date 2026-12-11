@@ -19,7 +19,7 @@
     <div style="flex:3"><label for="q">Tìm theo tên, SKU hoặc quét mã vạch</label><input id="q" autofocus></div>
     <div><label for="cat">Phân loại</label><select id="cat"><option value="">Tất cả</option></select></div>
     <div><label><input type="checkbox" id="low"> Chỉ hàng dưới tồn min</label><label><input type="checkbox" id="all"> Hiện cả hàng ngừng bán</label></div>
-    <div style="flex:0 0 auto"><button class="editor" id="catBtn" hidden>🏷 Phân loại</button> <button class="primary editor" id="addBtn" hidden>+ Thêm sản phẩm</button></div>
+    <div style="flex:0 0 auto"><button class="editor" id="kkBtn" hidden title="Gửi toàn bộ sản phẩm và phân loại sang KIỂM KHO CN (chỉ admin)">↻ Đồng bộ KIỂM KHO CN</button> <button class="editor" id="catBtn" hidden>🏷 Phân loại</button> <button class="primary editor" id="addBtn" hidden>+ Thêm sản phẩm</button></div>
   </div>
   <div class="card" style="overflow-x:auto">
     <p class="muted editor" id="sortHint" hidden>Sản phẩm được chia theo phân loại. Bấm ▲ ▼ để sắp xếp thứ tự hiển thị (web đặt hàng của khách dùng đúng thứ tự này). Thứ tự phân loại đổi trong nút 🏷 Phân loại.</p>
@@ -152,6 +152,7 @@ $('#newCat').onclick = safe(async () => {
   $('#pcat').value = (await createCat(name.trim())).id;
 });
 $('#catBtn').onclick = () => $('#catDlg').showModal();
+$('#kkBtn').onclick = safe(async () => { if (!confirm('Gửi toàn bộ sản phẩm và phân loại sang KIỂM KHO CN? (thêm mới hoặc cập nhật theo mã hàng)')) return; const r = await api('/api/kiemkho/dong-bo', { method: 'POST' }); toast(`Đã gửi ${r.count} sản phẩm, ${r.categories} phân loại sang KIỂM KHO CN`); });
 $('#catClose').onclick = () => $('#catDlg').close();
 $('#catForm').onsubmit = safe(async e => { e.preventDefault(); await createCat($('#catName').value); $('#catName').value = ''; });
 $('#catList').onclick = safe(async e => {

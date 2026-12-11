@@ -41,7 +41,7 @@ export async function makeReq(request, db) {
     if (text) { try { body = JSON.parse(text); } catch { throw new HttpError(400, 'Dữ liệu gửi lên không hợp lệ'); } }
   }
   return {
-    method: request.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body, db, headers: { cookie: request.headers.get('cookie') || '' },
+    method: request.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body, db, headers: { cookie: request.headers.get('cookie') || '', 'x-sync-secret': request.headers.get('x-sync-secret') || '' },
     ip: request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || '',
     secure: url.protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https',
     params: {}, user: null, sid: null,

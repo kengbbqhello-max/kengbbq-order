@@ -9,6 +9,8 @@ import { registerExportRoutes } from './export.js';
 import { registerStockReportRoutes } from './stock-report.js';
 import { registerProductImportRoutes } from './product-import.js';
 import { registerEditRoutes } from './edit-orders.js';
+import { verifySsoWeb, ssoFail } from './sso.js';
+import { khoSummary } from './summary.js';
 
 const ROLES = ['admin', 'kho', 'nhan_vien'];          // nhân sự nội bộ: chỉ những vai trò này vào được web quản trị
 const ALL_ROLES = [...ROLES, 'khach'];                 // + tài khoản khách (đăng nhập ở web đặt hàng riêng)
@@ -106,7 +108,7 @@ const insertReturn = (db, kind, { orderId = null, stockInId = null, customerId =
 
 // ---------- khách hàng ----------
 async function getCustomer(db, id) {
-  const c = await db.get(`SELECT u.id, u.username, u.full_name, u.phone, u.address, u.active, u.created_at, ${custDebt} AS debt, ${hasLogin} AS has_login
+  const c = await db.get(`SELECT u.id, u.username, u.full_name, u.phone, u.address, u.active, u.created_at, u.kk_branch_id, ${custDebt} AS debt, ${hasLogin} AS has_login
                           FROM users u WHERE u.id = ? AND u.role = 'khach'`, id);
   if (!c) throw new HttpError(404, 'Không tìm thấy khách hàng');
   return c;
@@ -182,6 +184,39 @@ export function createAdminApp(env = {}) {
     wrongAppMessage: () => `Tài khoản khách hàng đăng nhập ở web đặt hàng: ${shopUrl()}`,
   });
   const needAny = need(...ROLES);
+  // KẺNG BBQ TỔNG: đăng nhập một lần bằng mã 30 giây ký SYNC_SECRET (xem sso.js); không có tên tài khoản trong mã thì vào bằng tài khoản admin.
+  app.get('/sso', async (req, res) => {
+    try {
+      const p = await verifySsoWeb(req.query.code, env.SYNC_SECRET, 'kho'), { db } = req;
+      const u = p.a ? await db.get("SELECT id, role FROM users WHERE username = ? AND role IN ('admin','kho','nhan_vien') AND active = 1", p.a)
+        : await db.get("SELECT id, role FROM users WHERE role = 'admin' AND active = 1 ORDER BY (username = 'admin') DESC, id LIMIT 1");
+      if (!u) throw Object.assign(new Error('Chưa có tài khoản admin'), { status: 403 });
+      const token = [...crypto.getRandomValues(new Uint8Array(32))].map(x => x.toString(16).padStart(2, '0')).join('');
+      await db.run('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, now() + make_interval(days => ?))', token, u.id, 7);
+      res.setHeader('Set-Cookie', `sid=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${7 * 86400}${req.secure ? '; Secure' : ''}`);
+      res.redirect(HOME[u.role]);
+    } catch (e) { res.status(e.status || 500).type('text/html; charset=utf-8').send(ssoFail(e.status ? e.message : 'Lỗi hệ thống')); }
+  });
+  // Dashboard Tổng (KẺNG BBQ TỔNG) đọc số liệu tổng hợp, chỉ đọc, bằng khóa bí mật SYNC_SECRET. Chưa đặt khóa thì tắt hẳn.
+  app.get('/internal/summary', async (req, res) => {
+    if (!env.SYNC_SECRET) throw new HttpError(503, 'Chưa cài khóa bí mật SYNC_SECRET cho Kho Tổng');
+    const a = String(req.headers['x-sync-secret'] || ''), b = env.SYNC_SECRET; let diff = a.length ^ b.length; for (let i = 0; i < b.length; i++) diff |= (a.charCodeAt(i) || 0) ^ b.charCodeAt(i);
+    if (diff) throw new HttpError(403, 'Khóa bí mật không đúng');
+    res.json(await khoSummary(req.db, req.query.days));
+  });
+  // Đẩy toàn bộ sản phẩm + phân loại sang KIỂM KHO CN (một chiều, bằng SYNC_SECRET). Chỉ admin bấm; KIỂM KHO CN thêm mới hoặc cập nhật theo mã hàng.
+  app.post('/api/kiemkho/dong-bo', need('admin'), async (req, res) => {
+    const { db } = req, base = String(env.KIEMKHO_URL || '').replace(/\/$/, '');
+    if (!env.SYNC_SECRET || !base) throw new HttpError(503, 'Chưa cài khóa bí mật SYNC_SECRET hoặc địa chỉ KIỂM KHO CN nên chưa đồng bộ được');
+    const cats = await db.all('SELECT name, sort_order FROM categories ORDER BY sort_order, id'), order = new Map(cats.map((c, i) => [c.name, i]));
+    const prods = await db.all('SELECT p.sku, p.barcode, p.name, p.unit, p.price, p.active, p.sort_order, p.market_price, c.name AS category FROM products p LEFT JOIN categories c ON c.id = p.category_id ORDER BY COALESCE(c.sort_order, 9999), c.id, p.sort_order, p.id');
+    const payload = { categories: cats.map(c => ({ name: c.name, sort_order: order.get(c.name) })), products: prods.map(p => ({ code: p.sku, name: p.name, unit: p.unit, price: p.price, active: !!p.active, category: p.category || '', sort_order: p.sort_order, barcode: p.barcode || '', market_price: !!p.market_price })) };
+    let r; try { r = await fetch(base + '/internal/products', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Sync-Secret': env.SYNC_SECRET }, body: JSON.stringify(payload), signal: AbortSignal.timeout(25000) }); }
+    catch { throw new HttpError(502, 'Không kết nối được tới KIỂM KHO CN. Hãy thử lại sau.'); }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new HttpError(502, 'KIỂM KHO CN từ chối: ' + (d.error || r.status));
+    res.json({ ok: true, count: payload.products.length, categories: payload.categories.length });
+  });
   registerProductImportRoutes(app, need, productInput); // nhập / cập nhật sản phẩm từ file
   registerEditRoutes(app, need, { getStockIn, getOrder, addPayment }); // sửa đơn nhập / đơn xuất sau khi lưu
   registerStockReportRoutes(app, need); // báo cáo tổng tồn kho (admin, kho)
@@ -228,6 +263,8 @@ export function createAdminApp(env = {}) {
   app.patch('/api/customers/:id', need('admin', 'nhan_vien'), async (req, res) => {
     const { db } = req, id = (await getCustomer(db, int(req.params.id, 'id', 1))).id, c = custInput(req.body ?? {});
     await db.run('UPDATE users SET full_name = ?, phone = ?, address = ? WHERE id = ?', c.full_name, c.phone, c.address, id);
+    if (req.user.role === 'admin' && req.body && 'kk_branch_id' in req.body) // chi nhánh số mấy bên KIỂM KHO CN (trống = không in QR)
+      await db.run('UPDATE users SET kk_branch_id = ? WHERE id = ?', req.body.kk_branch_id === '' || req.body.kk_branch_id == null ? null : int(req.body.kk_branch_id, 'chi nhánh KIỂM KHO', 1), id);
     res.json(await getCustomer(db, id));
   });
   app.get('/api/customers/:id', need('admin', 'nhan_vien'), async (req, res) => {
@@ -530,6 +567,25 @@ export function createAdminApp(env = {}) {
     svg(res, { bcid: 'code128', text: str(req.query.text, 'mã', { required: true, max: 64 }), height: 10, includetext: true, textxalign: 'center' }));
   app.get('/api/qr.svg', needAny, (req, res) =>
     svg(res, { bcid: 'qrcode', text: str(req.query.text, 'nội dung', { required: true, max: 500 }), scale: 4 }));
+  // QR nhập kho cho chi nhánh: chữ ký HMAC bằng SYNC_SECRET, khớp signBill của KIỂM KHO CN (keng-kiemkho/server.js).
+  app.get('/api/orders/:id/qr', need('admin', 'nhan_vien'), async (req, res) => {
+    const { db } = req, id = int(req.params.id, 'id', 1);
+    if (!env.SYNC_SECRET) throw new HttpError(503, 'Chưa cài khóa bí mật SYNC_SECRET nên chưa tạo được QR nhập kho');
+    const o = await db.get("SELECT o.id, o.code, o.status, o.updated_at, u.full_name AS cust, u.kk_branch_id FROM orders o LEFT JOIN users u ON u.id = o.customer_id WHERE o.id = ?", id);
+    if (!o) throw new HttpError(404, 'Không tìm thấy đơn hàng');
+    if (!o.kk_branch_id) return res.json({ none: true }); // khách chưa nối chi nhánh KIỂM KHO CN (Khách hàng → Sửa thông tin): phiếu không có QR
+    if (!['da_xac_nhan', 'dang_giao', 'da_giao', 'hoan_thanh'].includes(o.status)) throw new HttpError(409, 'Đơn chưa được xác nhận/soạn hàng nên chưa in QR');
+    const items = (await itemsOf(db, id)).filter(i => i.qty > 0).map(i => ({ code: i.sku, name: i.name, unit: i.unit || '', qty: i.qty, price: i.price }));
+    if (!items.length) throw new HttpError(409, 'Đơn không có mặt hàng nào để nhập kho');
+    const bill = { code: o.code, branch_id: o.kk_branch_id, date: new Date(new Date(o.updated_at).getTime() + 7 * 3600e3).toISOString().slice(0, 10), items };
+    const enc = new TextEncoder(), key = await crypto.subtle.importKey('raw', enc.encode(env.SYNC_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const sig = [...new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode([bill.code, bill.branch_id, bill.date, ...items.map(i => i.code + ':' + i.qty + ':' + i.price)].join('|'))))].map(b => b.toString(16).padStart(2, '0')).join('');
+    let text = JSON.stringify({ ...bill, sig });
+    if (text.length > 2000) text = JSON.stringify({ ...bill, items: items.map(({ code, qty, price }) => ({ code, qty, price })), sig }); // quá dài: bỏ tên hàng, chi nhánh lấy tên theo mã hàng đã đồng bộ
+    if (text.length > 2800) throw new HttpError(409, 'Đơn quá nhiều mặt hàng (' + items.length + ') nên không nhét vừa một mã QR. Hãy tách thành 2 đơn.');
+    try { res.json({ text, svg: bwipjs.toSVG({ bcid: 'qrcode', text, scale: 3, eclevel: 'L' }), branch_id: o.kk_branch_id, customer: o.cust, items: items.length }); }
+    catch (e) { throw new HttpError(400, 'Không tạo được QR: ' + String(e.message || e).slice(0, 100)); }
+  });
   app.get('/api/shop-url', needAny, (req, res) => res.json({ url: shopUrl() }));
 
   // ---------- đơn hàng ----------

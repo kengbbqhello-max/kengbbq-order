@@ -85,7 +85,7 @@ export async function insertOrder(db, { channel, status, lines, total, paid = 0,
 }
 
 // Dòng hàng của đơn, kèm tồn kho hiện tại (chỉ trang quản trị dùng cột stock).
-export const itemsOf = (db, id) => db.all(`SELECT i.product_id, i.name, i.sku, i.price, i.qty, COALESCE(i.ordered_qty, i.qty) AS ordered_qty, p.stock, p.market_price
+export const itemsOf = (db, id) => db.all(`SELECT i.product_id, i.name, i.sku, i.price, i.qty, COALESCE(i.ordered_qty, i.qty) AS ordered_qty, p.stock, p.unit, p.market_price
                                            FROM order_items i JOIN products p ON p.id = i.product_id WHERE i.order_id = ? ORDER BY i.id`, id);
 
 // ---------- đăng nhập bằng cookie phiên ----------

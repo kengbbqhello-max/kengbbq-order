@@ -9,6 +9,8 @@ import selfsigned from 'selfsigned';
 import { fileURLToPath } from 'node:url';
 import { openDb, HttpError, hashPassword, verifyPassword, tx, moveStock, applyOrderStock, ensureLot } from './db.js';
 import { NOW, int, str, norm, lanUrl, setupAuth, errorHandlers, buildLines, insertOrder, itemsOf } from './common.js';
+import { khoSummary } from './summary.js';
+import { verifySso, ssoFail } from './sso.js';
 import { createShopApp, shopUrl, SHOP_PORT, SHOP_NAME } from './shop-server.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -46,9 +48,31 @@ export function createApp(db = openDb()) {
   app.set('trust proxy', 'loopback'); // Cloudflare Tunnel chạy trên chính máy này: lấy IP thật + https từ header của nó, người ngoài không giả được
   app.use(express.json({ limit: '100kb' }));
 
+  // Dashboard Tổng (KẺNG BBQ TỔNG) đọc số liệu tổng hợp, chỉ đọc, bằng khóa bí mật SYNC_SECRET. Chưa đặt khóa thì tắt hẳn.
+  app.get('/internal/summary', (req, res) => {
+    const want = Buffer.from(process.env.SYNC_SECRET || ''), got = Buffer.from(String(req.headers['x-sync-secret'] || ''));
+    if (!want.length) return res.status(503).json({ error: 'Chưa cài khóa bí mật SYNC_SECRET cho Kho Tổng' });
+    if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return res.status(403).json({ error: 'Khóa bí mật không đúng' });
+    res.json(khoSummary(db, Math.min(Math.max(Number(req.query.days) || 7, 1), 90)));
+  });
+
   const need = setupAuth(app, db, {
     cookie: 'sid', roles: ROLES, rememberDays: 7, home: role => HOME[role],
     wrongAppMessage: () => `Tài khoản khách hàng đăng nhập ở web đặt hàng: ${shopUrl()}`,
+  });
+
+  // KẺNG BBQ TỔNG: đăng nhập một lần bằng mã 30 giây ký SYNC_SECRET (xem sso.js); không có tên tài khoản trong mã thì vào bằng tài khoản admin.
+  app.get('/sso', (req, res) => {
+    try {
+      const p = verifySso(req.query.code, process.env.SYNC_SECRET || '', 'kho');
+      const u = p.a ? db.prepare("SELECT id, role FROM users WHERE username = ? AND role IN ('admin','kho','nhan_vien') AND active = 1").get(p.a)
+        : db.prepare("SELECT id, role FROM users WHERE role = 'admin' AND active = 1 ORDER BY (username = 'admin') DESC, id LIMIT 1").get();
+      if (!u) throw Object.assign(new Error('Chưa có tài khoản admin'), { status: 403 });
+      const token = crypto.randomBytes(32).toString('hex');
+      db.prepare("INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ','now','+7 days'))").run(token, u.id);
+      res.setHeader('Set-Cookie', `sid=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${7 * 86400}${req.secure ? '; Secure' : ''}`);
+      res.redirect(HOME[u.role]);
+    } catch (e) { res.status(e.status || 500).type('html').send(ssoFail(e.status ? e.message : 'Lỗi máy chủ')); }
   });
 
   // ---------- chặn trang quản trị trước khi phục vụ file tĩnh ----------

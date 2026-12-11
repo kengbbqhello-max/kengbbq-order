@@ -33,6 +33,7 @@
     <p><label for="fn">Tên khách / cửa hàng *</label><input id="fn" required maxlength="100"></p>
     <p><label for="fp">Số điện thoại</label><input id="fp" type="tel" maxlength="20"></p>
     <p><label for="fa">Địa chỉ giao hàng</label><input id="fa" maxlength="300"></p>
+    <p id="kkBox" hidden><label for="fk">Chi nhánh số mấy bên KIỂM KHO CN (để in QR nhập kho)</label><input id="fk" type="number" min="1" step="1" placeholder="Để trống nếu không in QR cho khách này"></p>
     <p id="pwBox" hidden><label for="fpw">Mật khẩu đăng nhập web đặt hàng (tuỳ chọn, ≥ 6 ký tự)</label><input id="fpw" type="password" minlength="6" autocomplete="new-password" placeholder="Để trống nếu khách chưa cần đặt hàng online"></p>
     <p class="muted" id="fhint">Khách tạo ở đây dùng cho bán hàng và công nợ. Khách chỉ <b>đăng nhập web đặt hàng được khi có mật khẩu</b>: admin điền ở ô trên (tên đăng nhập = mã khách), hoặc đặt sau trong chi tiết khách.</p>
     <p style="text-align:right"><button type="button" id="cancel">Hủy</button> <button class="primary">Lưu</button></p>
@@ -59,7 +60,7 @@ const load = safe(async () => {
 const open = safe(async id => {
   const c = cur = await api('/api/customers/' + id);
   $('#detail').innerHTML = `<div class="page-head" style="margin-bottom:6px"><h2 style="margin:0">${esc(c.full_name)}</h2><span class="muted">Mã: ${esc(c.username)}</span></div>
-    <p>${c.phone ? `📞 <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : '<span class="muted">Chưa có SĐT</span>'}<br>${esc(c.address || '')}</p>
+    <p>${c.phone ? `📞 <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : '<span class="muted">Chưa có SĐT</span>'}<br>${esc(c.address || '')}<br>${c.kk_branch_id ? `📱 Nối KIỂM KHO CN: chi nhánh số <b>${c.kk_branch_id}</b> (phiếu giao có QR nhập kho)` : '<span class="muted">Chưa nối KIỂM KHO CN (phiếu giao không có QR)</span>'}</p>
     <div class="tile" style="padding:12px 14px;border:1px solid var(--line);border-radius:12px"><span class="muted">Công nợ phải thu</span>
       <div class="big ${c.debt ? 'debt' : ''}">${vnd(c.debt)}</div></div>
     <p style="margin:10px 0 0">${c.has_login ? `✅ <b>Có tài khoản đặt hàng online</b> — khách đăng nhập bằng mã <b>${esc(c.username)}</b>` : `⚠️ <b>Chưa có mật khẩu</b> — khách <u>chưa đăng nhập</u> được web đặt hàng${me.role === 'admin' ? '' : ' (nhờ admin đặt mật khẩu)'}`}</p>
@@ -104,12 +105,14 @@ function openForm(c) {
   editing = c;
   $('#ftitle').textContent = c ? 'Sửa thông tin khách hàng' : 'Thêm khách hàng';
   $('#fn').value = c?.full_name ?? ''; $('#fp').value = c?.phone ?? ''; $('#fa').value = c?.address ?? '';
+  $('#fk').value = c?.kk_branch_id ?? ''; $('#kkBox').hidden = !(me.role === 'admin' && c);
   $('#fpw').value = ''; $('#pwBox').hidden = !(me.role === 'admin' && !c); // mật khẩu chỉ khi thêm mới và là admin
   $('#dlg').showModal();
 }
 $('#f').onsubmit = safe(async e => {
   e.preventDefault();
   const body = { full_name: $('#fn').value, phone: $('#fp').value, address: $('#fa').value };
+  if (editing && me.role === 'admin') body.kk_branch_id = $('#fk').value;
   if (!editing && $('#fpw').value) body.password = $('#fpw').value;
   const c = await api(editing ? '/api/customers/' + editing.id : '/api/customers', { method: editing ? 'PATCH' : 'POST', body });
   $('#dlg').close(); toast(editing ? 'Đã lưu thông tin' : `Đã thêm khách ${c.full_name} (mã ${c.username})`); open(c.id);

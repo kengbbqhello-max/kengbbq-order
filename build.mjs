@@ -12,7 +12,7 @@ if (mode === 'admin') {
   cpSync('node_modules/zxing-wasm/dist/iife/reader/index.js', 'dist/vendor/zxing-wasm-reader.js'); // bộ đọc mã vạch WASM (iPhone, trình duyệt không có BarcodeDetector)
   cpSync('node_modules/zxing-wasm/dist/reader/zxing_reader.wasm', 'dist/vendor/zxing_reader.wasm');
   const pages = Object.keys(PAGES);
-  include = ['/', '/api/*', ...pages, ...pages.map(p => p.replace('.html', ''))];
+  include = ['/', '/api/*', '/internal/*', '/sso', ...pages, ...pages.map(p => p.replace('.html', ''))];
 } else {
   cpSync('public-shop', 'dist', { recursive: true });
   for (const f of ['style.css', 'app.js', 'icons.js', 'scanner.js', 'anh-pl.js', 'logo.png']) cpSync('public/' + f, 'dist/' + f); // dùng chung với web quản trị
@@ -33,6 +33,7 @@ compatibility_flags = ["nodejs_compat"]
 [vars]
 APP_MODE = "${mode}"
 SHOP_URL = "https://kengbbq-order.pages.dev"
+KIEMKHO_URL = "https://kengbbq-kiemkho.pages.dev"
 
 # Hyperdrive nối tới Supabase (mã cấu hình, không phải bí mật)
 [[hyperdrive]]

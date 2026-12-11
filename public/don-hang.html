@@ -155,7 +155,7 @@ $('#detail').addEventListener('input', e => {
 let editInitPay = 'unpaid';
 const editMode = o => {
   const had = Math.min(Math.max(o.paid, 0), o.total), full = o.total > 0 && had >= o.total; editInitPay = full ? 'paid' : 'unpaid';
-  $('#detail').innerHTML = `<h2>Sửa đơn ${esc(o.code)}</h2><p class="muted">Sửa số lượng, đơn giá hoặc trạng thái thanh toán. Tồn kho, công nợ khách và sổ tiền tự điều chỉnh theo; mỗi lần sửa được ghi lại kèm lý do. Hàng thêm vào đơn phải còn đủ tồn kho.</p>
+  $('#detail').innerHTML = `<h2>Sửa đơn ${esc(o.code)}</h2><p class="muted">Sửa số lượng, đơn giá hoặc trạng thái thanh toán. Tồn kho, công nợ khách và sổ tiền tự điều chỉnh theo; mỗi lần sửa được ghi lại kèm lý do. Hàng thêm vào đơn phải còn đủ tồn kho. Nếu chi nhánh đã quét QR nhập kho của đơn này thì phần sửa KHÔNG tự sang chi nhánh, hãy báo chi nhánh tự chỉnh.</p>
     <div style="overflow-x:auto"><table><thead><tr><th>Sản phẩm</th><th class="num">Tồn kho</th><th class="num">SL</th><th class="num">Đơn giá (₫)</th><th class="num">Thành tiền</th></tr></thead><tbody>
       ${o.items.map((i, n) => `<tr><td>${esc(i.name)}<div class="muted">${esc(i.sku)}</div></td><td class="num">${qtyf(i.stock)}</td>
         <td class="num"><input class="qty-in" type="number" min="0" step="0.1" value="${i.qty}" data-eq="${n}" aria-label="Số lượng ${esc(i.name)}"></td>
@@ -219,7 +219,10 @@ $('#detail').addEventListener('click', safe(async e => {
 }));
 
 // Phiếu giao / bill: đen trắng, có SL khách đặt, SL giao thực tế và ô trống để khách tick khi nhận hàng.
-function printBill(o, k80) {
+async function printBill(o, k80) {
+  let qr = ''; // QR nhập kho cho chi nhánh (chỉ khi khách đã nối chi nhánh KIỂM KHO CN)
+  try { const r = await api('/api/orders/' + o.id + '/qr'); if (r.svg) qr = `<div class="c" style="margin-top:8px"><div style="width:${k80 ? 150 : 170}px;margin:0 auto">${r.svg.replace('<svg ', '<svg style="width:100%;height:auto" ')}</div><b>Quét QR để nhập kho: ${esc(o.customer_name)} (chi nhánh số ${r.branch_id})</b><br><small>Chỉ quét được 1 lần, và chỉ đúng chi nhánh này.</small></div>`; }
+  catch (e) { toast('Phiếu in KHÔNG có QR nhập kho: ' + e.message, true); }
   const changed = o.items.some(i => i.qty !== i.ordered_qty);
   $('#bill').className = k80 ? 'k80' : '';
   const rows = o.items.map((i, n) => k80
@@ -232,7 +235,7 @@ function printBill(o, k80) {
       : '<th class="c">#</th><th>Sản phẩm</th><th class="c">SL đặt hàng</th><th class="c">SL giao thực tế</th><th class="r">Đơn giá</th><th class="r">Thành tiền</th><th class="c">Đã nhận</th>'}</tr></thead>
     <tbody>${rows}</tbody>
     <tfoot><tr><td colspan="${k80 ? 3 : 5}"><b>Tổng thanh toán${o.channel === 'online' ? ' (COD)' : ''}</b></td><td class="r"><b>${vnd(o.total)}</b></td><td></td></tr></tfoot></table>
-    <p>${changed ? 'Số lượng giao đã điều chỉnh theo thực tế kho, tiền tính theo SL giao. ' : ''}Khách kiểm hàng và đánh dấu ✓ vào ô "Đã nhận" từng dòng.</p>
+    <p>${changed ? 'Số lượng giao đã điều chỉnh theo thực tế kho, tiền tính theo SL giao. ' : ''}Khách kiểm hàng và đánh dấu ✓ vào ô "Đã nhận" từng dòng.</p>${qr}
     ${k80 ? '<p><br>Khách ký nhận: ...................</p>' : '<table class="sign"><tr><td>Người giao<br><br><br><br></td><td>Người nhận<br>(ký, ghi rõ họ tên)<br><br><br></td></tr></table>'}`;
   setTimeout(() => window.print(), 50);
 }

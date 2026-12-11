@@ -5,7 +5,7 @@
 
 create or replace function public.backup_tables() returns text[]
 language sql security definer set search_path = public, pg_temp as $$
-  select coalesce(array_agg(tablename order by tablename), '{}') from pg_tables where schemaname = 'public' and tablename <> 'sessions';
+  select coalesce(array_agg(tablename order by tablename), '{}') from pg_tables where schemaname = 'public' and tablename not like '%sessions';
 $$;
 
 -- Đọc 1 bảng theo trang (id > after_id, tối đa lim dòng). Chỉ nhận tên bảng có thật trong schema public.
@@ -13,11 +13,15 @@ create or replace function public.backup_dump(t text, after_id bigint default 0,
 language plpgsql security definer set search_path = public, pg_temp as $$
 declare r jsonb;
 begin
-  if t = 'sessions' or not exists (select 1 from pg_tables where schemaname = 'public' and tablename = t) then
+  if t like '%sessions' or not exists (select 1 from pg_tables where schemaname = 'public' and tablename = t) then
     raise exception 'Bảng không hợp lệ: %', t;
   end if;
-  execute format('select coalesce(jsonb_agg(to_jsonb(x) order by x.id), ''[]''::jsonb) from (select * from public.%I where id > $1 order by id limit $2) x', t)
-    into r using after_id, lim;
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = t and column_name = 'id') then
+    execute format('select coalesce(jsonb_agg(to_jsonb(x) order by x.id), ''[]''::jsonb) from (select * from public.%I where id > $1 order by id limit $2) x', t)
+      into r using after_id, lim;
+  elsif after_id = 0 then -- bảng khóa ghép (không có cột id, vd nv_members, kk_stock): lấy hết một lần
+    execute format('select coalesce(jsonb_agg(to_jsonb(x)), ''[]''::jsonb) from public.%I x', t) into r;
+  else r := '[]'::jsonb; end if;
   return r;
 end $$;
 

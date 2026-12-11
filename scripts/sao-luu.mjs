@@ -39,7 +39,7 @@ try {
     for (;;) {
       const [{ r: page }] = await sql`select public.backup_dump(${t}, ${after}, ${PAGE}) as r`;
       rows.push(...page);
-      if (page.length < PAGE) break;
+      if (page.length < PAGE || page.at(-1).id === undefined) break; // bảng khóa ghép không có id: đã lấy hết một lần
       after = page.at(-1).id;
     }
     out.tables[t] = rows; out.so_dong[t] = rows.length;
