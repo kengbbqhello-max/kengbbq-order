@@ -103,16 +103,19 @@ $('#woForm').onsubmit = safe(async e => {
 });
 
 // ---- lịch sử ----
+let histLimit = 1000; // bấm "Xem thêm" để xem lịch sử cũ hơn (hoặc lọc theo ngày)
 const loadHist = safe(async () => {
   const p = find($('#hProduct').value);
-  const q = new URLSearchParams({ reason: $('#hReason').value, from: $('#hFrom').value, to: $('#hTo').value });
+  const q = new URLSearchParams({ reason: $('#hReason').value, from: $('#hFrom').value, to: $('#hTo').value, limit: histLimit });
   if (p) q.set('product_id', p.id);
   const rows = await api('/api/stock-moves?' + q);
   $('#hist').innerHTML = rows.map(m => `<tr><td>${time(m.created_at)}</td><td>${esc(m.name)}<div class="muted">${esc(m.sku)}</div></td>
     <td>${REASON[m.reason]}</td><td class="num ${m.delta > 0 ? 'plus' : 'minus'}">${m.delta > 0 ? '+' : ''}${qtyf(m.delta)}</td><td class="num">${qtyf(m.balance_after)}</td>
     <td>${m.order_code ? esc(m.order_code) : m.stock_in_id ? 'Đơn nhập #' + m.stock_in_id : ''} ${m.lot_sku ? `<code>${esc(m.lot_sku)}</code>` : ''} <span class="muted">${esc(m.note)}</span></td>
     <td>${esc(m.user_name || '')}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Chưa có thay đổi nào</td></tr>';
+  if (rows.length >= histLimit) $('#hist').insertAdjacentHTML('beforeend', `<tr><td colspan="7" style="text-align:center"><button id="moreBtn" type="button">Xem thêm lịch sử cũ hơn (đang hiện ${rows.length})</button></td></tr>`);
 });
+$('#hist').onclick = e => { if (e.target.id === 'moreBtn') { histLimit += 2000; loadHist(); } };
 for (const id of ['#hReason', '#hFrom', '#hTo', '#hProduct']) $(id).onchange = loadHist;
 
 await loadProducts(); loadHist();

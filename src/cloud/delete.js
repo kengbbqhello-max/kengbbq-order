@@ -182,7 +182,7 @@ export function registerDeleteRoutes(app, need) {
   app.get('/api/audit-log', admin, async (req, res) => {
     res.json(await req.db.all(`SELECT a.id, a.action, a.entity, a.entity_id, a.label, a.created_at, u.full_name AS user_name,
                                       (a.snapshot IS NOT NULL) AS has_snapshot
-                               FROM audit_log a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 200`));
+                               FROM audit_log a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 1000`));
   });
   app.get('/api/audit-log/:id', admin, async (req, res) => {
     const r = await req.db.get('SELECT * FROM audit_log WHERE id = ?', int(req.params.id, 'id', 1));

@@ -65,14 +65,16 @@ let current = null;
 const num = v => Math.max(0, Math.floor(Number(v) || 0));
 const noDebt = s => ['cho_xac_nhan', 'da_huy'].includes(s); // đơn chưa chốt / đã hủy: không tính công nợ
 
+let limit = 300; // bấm "Xem thêm" để xem đơn cũ hơn
 const load = safe(async () => {
-  const p = new URLSearchParams({ channel: $('#channel').value, status: $('#status').value, q: $('#q').value, unpaid: $('#unpaid').checked ? 1 : 0 });
+  const p = new URLSearchParams({ channel: $('#channel').value, status: $('#status').value, q: $('#q').value, unpaid: $('#unpaid').checked ? 1 : 0, limit });
   const list = await api('/api/orders?' + p);
   $('#list').innerHTML = list.map(o => `<tr class="click" data-id="${o.id}"><td><b>${esc(o.code)}</b></td><td>${time(o.created_at)}</td>
     <td>${esc(o.customer_name) || '<span class="muted">Khách lẻ</span>'}<div class="muted">${esc(o.phone)}</div></td>
     <td>${o.channel === 'online' ? 'Khách đặt' : 'Tại quầy'}</td><td class="num">${o.item_count}</td><td class="num">${vnd(o.total)}</td>
     <td>${noDebt(o.status) ? '<span class="muted">—</span>' : payBadge(o.total, Math.min(o.paid, o.total))}</td><td>${badge(o.status)}</td></tr>`).join('')
     || '<tr><td colspan="8" class="empty">Không có đơn nào</td></tr>';
+  if (list.length >= limit) $('#list').insertAdjacentHTML('beforeend', `<tr><td colspan="8" style="text-align:center"><button id="moreBtn">Xem thêm đơn cũ hơn (đang hiện ${list.length})</button></td></tr>`);
 });
 
 // ---- Soạn hàng đơn khách đặt: quét mã vạch từng sản phẩm để đối chiếu với đơn. Lưu tạm trong trình duyệt (không ghi vào đơn).
@@ -240,7 +242,8 @@ async function printBill(o, k80) {
   setTimeout(() => window.print(), 50);
 }
 
-$('#list').onclick = e => { const id = e.target.closest('tr[data-id]')?.dataset.id; if (id) open(id); };
+$('#list').onclick = e => { if (e.target.id === 'moreBtn') { limit += 500; return load(); }
+   const id = e.target.closest('tr[data-id]')?.dataset.id; if (id) open(id); };
 $('#close').onclick = () => $('#dlg').close();
 for (const id of ['#channel', '#status', '#unpaid']) $(id).onchange = load;
 let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(load, 300); };
