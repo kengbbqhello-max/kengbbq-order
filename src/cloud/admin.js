@@ -4,7 +4,6 @@ import { createRouter } from './mini.js';
 import { HttpError, int, dec, r3, str, norm, HASH_SQL } from './util.js';
 import { moveStock, ensureLot, applyOrderStock, buildLines, insertOrder, itemsOf, setupAuth } from './core.js';
 import { registerDeleteRoutes } from './delete.js';
-import { registerCashRoutes } from './cash.js';
 import { registerExportRoutes } from './export.js';
 import { registerStockReportRoutes } from './stock-report.js';
 import { registerProductImportRoutes } from './product-import.js';
@@ -26,7 +25,6 @@ export const PAGES = {
   '/dashboard.html': ['admin'],
   '/nguoi-dung.html': ['admin'],
   '/qr-cua-hang.html': ROLES,
-  '/thu-chi.html': ['admin', 'nhan_vien'],
   '/xuat-du-lieu.html': ['admin'],
   '/ton-kho.html': ['admin', 'kho'],
   '/nhap-file.html': ['admin', 'kho'],
@@ -221,7 +219,6 @@ export function createAdminApp(env = {}) {
   registerEditRoutes(app, need, { getStockIn, getOrder, addPayment }); // sửa đơn nhập / đơn xuất sau khi lưu
   registerStockReportRoutes(app, need); // báo cáo tổng tồn kho (admin, kho)
   registerExportRoutes(app, need); // xuất dữ liệu phân tích (admin)
-  registerCashRoutes(app, need); // sổ thu chi + báo cáo dòng tiền
   registerDeleteRoutes(app, need); // xóa từng cái / hàng loạt, dọn dữ liệu thử, sao lưu, nhật ký (chỉ admin)
 
   // ---------- khách hàng (công nợ, lịch sử mua) ----------

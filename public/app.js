@@ -74,7 +74,6 @@ const MENU = [
   ['/kho.html', 'store', 'Kho', ['admin', 'kho']],
   ['/ton-kho.html', 'clipboard', 'Tồn kho tổng', ['admin', 'kho']],
   ['/nhap-file.html', 'upload', 'Nhập xuất dữ liệu', ['kho']], // admin vào qua mục trên (cùng trang, 2 thẻ)
-  ['/thu-chi.html', 'wallet', 'Thu chi', ['admin', 'nhan_vien']],
   ['/khach-hang.html', 'contact', 'Khách hàng', ['admin', 'nhan_vien']],
   ['/nha-cung-cap.html', 'truck', 'Nhà cung cấp', ['admin', 'kho']],
   ['/in-tem.html', 'tag', 'In tem', ['admin', 'kho']],

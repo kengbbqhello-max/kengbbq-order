@@ -2,7 +2,6 @@
 // Quy ước chung: ngày giờ theo giờ Việt Nam; tiền là số nguyên VND (không dấu phân cách, không ký hiệu); có cột id để nối bảng.
 // Máy chủ chỉ trả từng trang nhỏ (tối đa 1000 dòng) để gói miễn phí không quá tải; trình duyệt ghép thành file.
 import { HttpError, int } from './util.js';
-import { LEDGER } from './cash.js';
 import { stockRange, stockReportQuery } from './stock-report.js';
 
 const VN = 'Asia/Ho_Chi_Minh';
@@ -122,20 +121,6 @@ export const DATASETS = [
     sql: r => { const g = range('r.created_at', r); return { text: `SELECT r.id, ${T('r.created_at')}, r.kind AS loai, CASE r.kind WHEN 'khach' THEN 'Khách trả hàng' ELSE 'Trả hàng nhà cung cấp' END AS loai_nhan, o.code AS ma_don, s.code AS ma_don_nhap, r.customer_id AS khach_id, cu.full_name AS khach_ten,
         r.supplier_id AS ncc_id, sp.name AS ncc_ten, r.value AS gia_tri, r.refund AS hoan_tien, (SELECT string_agg((x->>'name') || ' x' || (x->>'qty'), '; ') FROM jsonb_array_elements(r.items::jsonb) x) AS san_pham_tra, r.note AS ly_do, u.full_name AS nguoi
         FROM returns r LEFT JOIN orders o ON o.id = r.order_id LEFT JOIN stock_ins s ON s.id = r.stock_in_id LEFT JOIN users cu ON cu.id = r.customer_id LEFT JOIN suppliers sp ON sp.id = r.supplier_id LEFT JOIN users u ON u.id = r.user_id WHERE TRUE${g.w}`, args: g.a }; } },
-
-  { key: 'thu_chi', title: 'Thu_chi', group: 'goc', range: true, desc: 'Phiếu thu / phiếu chi lập tay (lương, thuê mặt bằng, điện nước…).', order: 'thoi_gian DESC, id DESC',
-    cols: [ID('phiếu'), c('ma_phieu', 'Mã phiếu', 'text', 'PT = thu, PC = chi'), ...TC, c('loai', 'Loại', 'text', 'thu hoặc chi'), c('loai_nhan', 'Thu / Chi', 'text', ''), c('danh_muc', 'Danh mục', 'text', ''), c('hinh_thuc', 'Hình thức (mã)', 'text', 'tien_mat hoặc chuyen_khoan'),
-      c('hinh_thuc_nhan', 'Hình thức', 'text', ''), c('so_tien', 'Số tiền', 'money', 'Luôn dương (VND)'), c('so_tien_co_dau', 'Số tiền có dấu', 'money', 'Thu = dương, chi = âm'), c('doi_tuong', 'Đối tượng', 'text', 'Người / đơn vị nhận hoặc trả tiền'), c('ghi_chu', 'Ghi chú', 'text', ''), c('nguoi_lap', 'Người lập', 'text', '')],
-    sql: r => { const g = range('e.entry_at', r); return { text: `SELECT e.id, e.code AS ma_phieu, ${T('e.entry_at')}, e.kind AS loai, CASE e.kind WHEN 'thu' THEN 'Thu' ELSE 'Chi' END AS loai_nhan, e.category_name AS danh_muc, e.method AS hinh_thuc,
-        CASE e.method WHEN 'tien_mat' THEN 'Tiền mặt' ELSE 'Chuyển khoản' END AS hinh_thuc_nhan, e.amount AS so_tien, CASE WHEN e.kind = 'thu' THEN e.amount ELSE -e.amount END AS so_tien_co_dau, e.counterparty AS doi_tuong, e.note AS ghi_chu, u.full_name AS nguoi_lap
-        FROM cash_entries e LEFT JOIN users u ON u.id = e.user_id WHERE TRUE${g.w}`, args: g.a }; } },
-
-  { key: 'dong_tien', title: 'Dong_tien', group: 'goc', range: true, desc: 'Dòng tiền hợp nhất: tiền hệ thống tự ghi (bán hàng, công nợ…) + phiếu thu chi lập tay. Dùng để phân tích thu chi tổng thể.', order: 'thoi_gian DESC, stt DESC',
-    cols: [c('stt', 'STT', 'int', 'Số thứ tự dòng trong kết quả xuất'), c('ma_chung_tu', 'Mã chứng từ', 'text', 'TT… = khoản tiền hệ thống, PT/PC… = phiếu thu chi'), ...TC, c('nguon', 'Nguồn (mã)', 'text', 'he_thong = hệ thống tự ghi, thu_cong = phiếu lập tay'), c('nguon_nhan', 'Nguồn', 'text', ''),
-      c('loai', 'Loại', 'text', 'thu hoặc chi'), c('danh_muc', 'Danh mục', 'text', ''), c('hinh_thuc', 'Hình thức', 'text', 'tien_mat / chuyen_khoan (hệ thống mặc định tiền mặt)'), c('so_tien', 'Số tiền', 'money', 'Luôn dương (VND)'),
-      c('so_tien_co_dau', 'Số tiền có dấu', 'money', 'Thu dương, chi âm: cộng lại = dòng tiền ròng'), c('ghi_chu', 'Ghi chú', 'text', '')],
-    sql: r => { const g = range('l.at', r); return { text: `SELECT row_number() OVER (ORDER BY l.at, l.ma)::int AS stt, l.ma AS ma_chung_tu, ${T('l.at')}, l.nguon, CASE l.nguon WHEN 'he_thong' THEN 'Hệ thống tự ghi' ELSE 'Phiếu thu chi lập tay' END AS nguon_nhan, l.kind AS loai,
-        l.danh_muc, l.method AS hinh_thuc, l.amount AS so_tien, CASE WHEN l.kind = 'thu' THEN l.amount ELSE -l.amount END AS so_tien_co_dau, l.ghi_chu FROM ${LEDGER} WHERE TRUE${g.w}`, args: g.a }; } },
 
   { key: 'nhat_ky_xoa', title: 'Nhat_ky_xoa', group: 'goc', range: true, desc: 'Nhật ký các lần xóa dữ liệu và dọn dữ liệu (không gồm nội dung chi tiết).', order: 'thoi_gian DESC, id DESC',
     cols: [ID('dòng nhật ký'), ...TC, c('nguoi', 'Người thực hiện', 'text', ''), c('hanh_dong', 'Hành động', 'text', 'xoa = xóa từng mục, don_du_lieu = dọn dữ liệu hàng loạt'), c('loai_doi_tuong', 'Loại dữ liệu', 'text', 'products, customers, orders…'), c('doi_tuong_id', 'ID đối tượng', 'int', ''), c('mo_ta', 'Mô tả', 'text', 'Tên / mã đã xóa')],

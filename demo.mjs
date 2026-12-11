@@ -28,11 +28,6 @@ await pg.exec(readFileSync('supabase/06-thu-chi.sql', 'utf8')); // sổ thu chi 
 await pg.exec(readFileSync('supabase/07-so-luong-thap-phan.sql', 'utf8')); // số lượng thập phân (kg lẻ)
 await pg.exec(readFileSync('supabase/09-sua-don.sql', 'utf8')); // nhật ký sửa đơn
 await pg.exec(readFileSync('supabase/10-qr-chi-nhanh.sql', 'utf8')); // nối khách với chi nhánh KIỂM KHO CN
-// Vài phiếu thu chi mẫu để xem trang Thu chi / Dòng tiền / Xuất dữ liệu
-for (const [kind, cat, amount, method, party, note, daysAgo] of [['thu', 'Vốn góp / đầu tư', 20000000, 'chuyen_khoan', 'Chủ quán', 'Vốn ban đầu', 6], ['chi', 'Thuê mặt bằng', 8000000, 'chuyen_khoan', 'Chủ nhà', 'Tiền thuê tháng 12', 5], ['chi', 'Điện nước', 1350000, 'tien_mat', 'EVN', 'Tiền điện tháng 11', 3], ['chi', 'Vận chuyển', 120000, 'tien_mat', 'Bác xe ôm', 'Giao hàng gấp', 1]])
-  await pg.query(`insert into cash_entries (code, entry_at, kind, category_id, category_name, method, amount, counterparty, note, user_id) select 'DEMO' || (select coalesce(max(id), 0) + 1 from cash_entries), now() - ($7 || ' days')::interval, $1, id, name, $3, $4, $5, $6, 1 from cash_categories where name = $2`, [kind, cat, method, amount, party, note, String(daysAgo)]);
-await pg.query(`update cash_entries set code = (case kind when 'thu' then 'PT' else 'PC' end) || lpad(id::text, 6, '0')`);
-await pg.query(`insert into app_settings (key, value) values ('cash_opening', $1::jsonb)`, [JSON.stringify({ as_of: new Date(Date.now() - 7 * 86400e3 + 7 * 3600e3).toISOString().slice(0, 10), tien_mat: 5000000, chuyen_khoan: 0 })]);
 // Doanh thu mẫu 28 ngày qua (quầy + đơn khách đã giao) để biểu đồ dashboard có hình dạng khi xem demo; chỉ nằm trong bộ nhớ.
 for (let d = 27; d >= 1; d--) for (const ch of ['quay', 'online']) {
   const n = ch === 'quay' ? 1 + (d * 7) % 3 : (d % 3 === 0 ? 1 : 0);

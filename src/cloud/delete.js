@@ -107,22 +107,6 @@ async function delUser(t, id, user) {
   return u.username;
 }
 
-// Phiếu thu chi và danh mục thu chi: xóa tự do (có ghi nhật ký)
-async function delCashEntry(t, id, user) {
-  const e = await t.get('SELECT * FROM cash_entries WHERE id = ? FOR UPDATE', id);
-  if (!e) throw new HttpError(404, 'Không còn phiếu này');
-  await audit(t, user, 'xoa', 'cash_entries', id, `${e.code} — ${e.category_name} ${vnd(e.amount)}`, e);
-  await t.run('DELETE FROM cash_entries WHERE id = ?', id);
-  return e.code;
-}
-async function delCashCategory(t, id, user) {
-  const c = await t.get('SELECT * FROM cash_categories WHERE id = ? FOR UPDATE', id);
-  if (!c) throw new HttpError(404, 'Không còn danh mục này');
-  await audit(t, user, 'xoa', 'cash_categories', id, `${c.kind === 'thu' ? 'Thu' : 'Chi'}: ${c.name}`, c); // phiếu cũ giữ tên danh mục
-  await t.run('DELETE FROM cash_categories WHERE id = ?', id);
-  return c.name;
-}
-
 const KINDS = {
   products: { fn: delProduct, name: 'SELECT name FROM products WHERE id = ?' },
   customers: { fn: delCustomer, name: "SELECT full_name AS name FROM users WHERE id = ? AND role = 'khach'" },
@@ -131,8 +115,6 @@ const KINDS = {
   orders: { fn: delOrder, name: 'SELECT code AS name FROM orders WHERE id = ?' },
   'stock-ins': { fn: delStockIn, name: "SELECT COALESCE(code, '#' || id) AS name FROM stock_ins WHERE id = ?" },
   users: { fn: delUser, name: 'SELECT username AS name FROM users WHERE id = ?' },
-  'cash-entries': { fn: delCashEntry, name: 'SELECT code AS name FROM cash_entries WHERE id = ?' },
-  'cash-categories': { fn: delCashCategory, name: 'SELECT name FROM cash_categories WHERE id = ?' },
 };
 
 const EXPORT_TABLES = ['users', 'categories', 'products', 'suppliers', 'product_lots', 'stock_ins', 'stock_in_items', 'orders', 'order_items', 'stock_moves', 'returns', 'payments', 'cash_categories', 'cash_entries', 'app_settings', 'audit_log'];

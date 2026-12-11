@@ -38,85 +38,17 @@ async function seed() {
   await post(`/api/orders/${ban1.id}/return`, admin, { items: [{ product_id: p.id, qty: 1 }], note: 'lỗi' });                                         // tổng 300→200, hoàn khách 100
   await post(`/api/stock-ins/${nhap1.id}/return`, admin, { items: [{ product_id: p.id, qty: 1 }], note: 'hàng lỗi' });                                 // trả NCC 1 cái (50), đã trả đủ → NCC hoàn 50
   await post('/api/stock-writeoff', admin, { product_id: p2.id, qty: 1, note: 'hỏng' });
-  const cats = (await get('/api/cash/categories')).data;
-  const catId = (kind, name) => cats.find(c => c.kind === kind && c.name === name).id;
-  await post('/api/cash/entries', admin, { kind: 'thu', category_id: catId('thu', 'Vốn góp / đầu tư'), amount: 1000, method: 'tien_mat', counterparty: 'Chủ quán' });
-  await post('/api/cash/entries', nv, { kind: 'chi', category_id: catId('chi', 'Điện nước'), amount: 200, method: 'chuyen_khoan', note: 'Tiền điện tháng 12' });
-  return { cat, p, p2, sup, kh, ban1, ban2, nhap1, nhap2, catId };
+  return { cat, p, p2, sup, kh, ban1, ban2, nhap1, nhap2 };
 }
 
-test('thu chi: danh mục, lập phiếu, quyền và kiểm tra dữ liệu', async () => {
-  const cats = (await get('/api/cash/categories', nv)).data;
-  assert.ok(cats.length >= 9 && cats.some(c => c.kind === 'thu') && cats.some(c => c.kind === 'chi'));
-  assert.equal((await get('/api/cash/categories', kho)).status, 403, 'quản lý kho không dùng thu chi');
-  assert.equal((await post('/api/cash/categories', nv, { kind: 'chi', name: 'Trà đá' })).status, 403);
-  const nc = (await post('/api/cash/categories', admin, { kind: 'chi', name: 'Trà đá' })); assert.equal(nc.status, 201);
-  assert.equal((await post('/api/cash/categories', admin, { kind: 'chi', name: 'trà ĐÁ' })).status, 409);
-  assert.equal((await post('/api/cash/categories', admin, { kind: 'xyz', name: 'A' })).status, 400);
-  const { catId } = data;
-  assert.equal((await post('/api/cash/entries', nv, { kind: 'chi', category_id: catId('thu', 'Thu khác'), amount: 5 })).status, 400, 'danh mục thu không dùng cho phiếu chi');
-  assert.equal((await post('/api/cash/entries', nv, { kind: 'chi', category_id: catId('chi', 'Chi khác'), amount: 0 })).status, 400);
-  assert.equal((await post('/api/cash/entries', nv, { kind: 'chi', amount: 5 })).status, 400, 'bắt buộc chọn danh mục');
-  assert.equal((await post('/api/cash/entries', kho, { kind: 'chi', category_id: catId('chi', 'Chi khác'), amount: 5 })).status, 403);
-  // nhân viên không chọn được ngày khác; admin chọn được
-  const a = (await post('/api/cash/entries', nv, { kind: 'chi', category_id: catId('chi', 'Chi khác'), amount: 30000, entry_at: '2020-01-01', counterparty: 'Bác xe ôm' })).data;
-  assert.match(a.code, /^PC\d{6}$/); assert.equal(a.entry_at.slice(0, 10) !== '2020-01-01', true);
-  const b = (await post('/api/cash/entries', admin, { kind: 'thu', category_id: catId('thu', 'Thu khác'), amount: 7000, entry_at: '2026-01-05' })).data;
-  assert.match(b.code, /^PT\d{6}$/);
-  assert.equal(new Date(b.entry_at).toISOString().slice(0, 10), '2026-01-05');
-  assert.equal((await get('/api/cash/entries?from=2026-01-05&to=2026-01-05')).data.length, 1);
-  assert.equal((await get('/api/cash/entries?kind=thu')).data.every(e => e.kind === 'thu'), true);
-  assert.equal((await get('/api/cash/entries?q=xe%20%C3%B4m')).data.length, 1);
-  assert.equal((await call('/api/cash/entries/' + a.id, { method: 'PATCH', cookie: nv, body: { amount: 1 } })).status, 403, 'nhân viên không sửa phiếu');
-  const upd = await call('/api/cash/entries/' + a.id, { method: 'PATCH', cookie: admin, body: { amount: 35000, note: 'đã sửa' } });
-  assert.equal(upd.status, 200); assert.equal(upd.data.amount, 35000);
-  // xóa: chỉ admin, có nhật ký
-  assert.equal((await post('/api/cash-entries/delete', nv, { ids: [a.id] })).status, 403);
-  const del = (await post('/api/cash-entries/delete', admin, { ids: [a.id, b.id] })).data;
-  assert.equal(del.deleted.length, 2);
-  assert.ok((await get('/api/audit-log')).data.some(x => x.entity === 'cash_entries'));
-  assert.equal((await post('/api/cash-categories/delete', admin, { ids: [nc.data.id] })).data.deleted.length, 1);
-});
-
-test('dòng tiền: hệ thống tự ghi tiền bán hàng, nhập hàng, công nợ, hoàn tiền; báo cáo khớp số liệu', async () => {
-  const { kh } = data;
-  // Công nợ chỉ hiện khoản thu nợ, không lẫn tiền bán quầy
-  const detail = (await get('/api/customers/' + kh.id)).data;
-  assert.deepEqual(detail.payments.map(x => [x.kind, x.amount]), [['thu', 100]]);
-  assert.equal(detail.debt, 100);
-  assert.equal((await get('/api/cash/report', nv)).status, 403, 'báo cáo dòng tiền chỉ admin');
-  const rp = (await get(`/api/cash/report?from=${todayVN}&to=${todayVN}`)).data;
-  // thu hệ thống: bán quầy 300 + thu nợ 100 + NCC hoàn 50 = 450; chi hệ thống: nhập hàng 500 + hoàn khách 100 = 600
-  assert.deepEqual([rp.he_thong.thu, rp.he_thong.chi], [450, 600]);
-  // phiếu tay còn lại sau bài test trước: vốn góp 1000 (thu) và điện nước 200 (chi) — hai phiếu của test trước đã xóa
-  assert.equal(rp.totals.thu, 450 + 1000); assert.equal(rp.totals.chi, 600 + 200); assert.equal(rp.totals.net, 1450 - 800);
-  const cat = n => rp.byCategory.filter(r => r.danh_muc === n).reduce((s, r) => s + r.so_tien, 0);
-  assert.equal(cat('Bán hàng tại quầy'), 300); assert.equal(cat('Thanh toán nhập hàng'), 500); assert.equal(cat('Hoàn tiền trả hàng cho khách'), 100);
-  assert.equal(cat('Thu nợ / thanh toán đơn của khách'), 100); assert.equal(cat('Nhà cung cấp hoàn tiền khi trả hàng'), 50);
-  assert.equal(cat('Vốn góp / đầu tư'), 1000); assert.equal(cat('Điện nước'), 200);
-  assert.deepEqual(rp.series.map(s => [s.ky, s.thu, s.chi]), [[todayVN, 1450, 800]]);
-  assert.equal((await get(`/api/cash/report?from=${todayVN.slice(0, 7)}-01&to=${todayVN}&group=month`)).data.series[0].ky, todayVN.slice(0, 7));
-  assert.equal(rp.balances, null, 'chưa nhập số dư đầu kỳ');
-  // số dư đầu kỳ
-  assert.equal((await call('/api/cash/opening', { method: 'PUT', cookie: nv, body: {} })).status, 403);
-  assert.equal((await call('/api/cash/opening', { method: 'PUT', cookie: admin, body: { as_of: 'xx', tien_mat: 1 } })).status, 400);
-  assert.equal((await call('/api/cash/opening', { method: 'PUT', cookie: admin, body: { as_of: todayVN, tien_mat: 1000, chuyen_khoan: 500 } })).status, 200);
-  const b = (await get(`/api/cash/report?from=${todayVN}&to=${todayVN}`)).data.balances;
-  // tiền mặt = 1000 + (450 − 600 hệ thống) + 1000 vốn góp = 1850; ngân hàng = 500 − 200 điện nước = 300
-  assert.deepEqual([b.start.tien_mat, b.start.chuyen_khoan], [1000, 500]);
-  assert.deepEqual([b.end.tien_mat, b.end.chuyen_khoan, b.end.tong], [1850, 300, 2150]);
-  assert.equal((await get('/api/cash/opening')).data.as_of, todayVN);
-  assert.equal((await get('/api/cash/report?from=2026-12-31&to=2026-01-01')).status, 400);
-});
-
-test('xuất dữ liệu: đủ 20 hạng mục, cột khớp từ điển, quyền admin', async () => {
+test('xuất dữ liệu: đủ 18 hạng mục, cột khớp từ điển, quyền admin', async () => {
   assert.equal((await get('/api/export/catalog', nv)).status, 403); assert.equal((await get('/api/export/don_hang', nv)).status, 403);
   assert.equal((await get('/api/export/khong_co')).status, 404);
   assert.equal((await get('/api/export/don_hang?from=abc')).status, 400);
   const cat = (await get('/api/export/catalog')).data.datasets;
-  assert.equal(cat.length, 20);
-  assert.deepEqual(cat.map(d => d.key).sort(), ['chi_tiet_don_hang', 'chi_tiet_don_nhap', 'don_hang', 'don_nhap', 'dong_tien', 'khach_hang', 'lich_su_kho', 'nha_cung_cap', 'nhat_ky_xoa', 'san_pham',
-    'thanh_toan', 'thu_chi', 'ton_kho_theo_lo', 'ton_kho_tong', 'tong_hop_doanh_thu_ngay', 'tong_hop_phan_loai', 'tong_hop_san_pham', 'tra_hang', 'tuoi_no_khach', 'tuoi_no_ncc']);
+  assert.equal(cat.length, 18);
+  assert.deepEqual(cat.map(d => d.key).sort(), ['chi_tiet_don_hang', 'chi_tiet_don_nhap', 'don_hang', 'don_nhap', 'khach_hang', 'lich_su_kho', 'nha_cung_cap', 'nhat_ky_xoa', 'san_pham',
+    'thanh_toan', 'ton_kho_theo_lo', 'ton_kho_tong', 'tong_hop_doanh_thu_ngay', 'tong_hop_phan_loai', 'tong_hop_san_pham', 'tra_hang', 'tuoi_no_khach', 'tuoi_no_ncc']);
   for (const d of cat) {
     assert.ok(d.columns.length >= 5, d.key);
     for (const c of d.columns) { assert.ok(c.label, `${d.key}.${c.key} thiếu tên cột`); assert.ok(['text', 'int', 'qty', 'money', 'date', 'datetime', 'flag', 'percent'].includes(c.type), `${d.key}.${c.key} kiểu ${c.type}`); }
@@ -159,11 +91,7 @@ test('xuất dữ liệu: số liệu đơn hàng, chi tiết, doanh thu, công 
   // sổ kho: nhập − bán − trả NCC + khách trả… cộng lại = tồn hiện tại
   const moves = (await rows('lich_su_kho')).filter(r => r.san_pham_id === p.id);
   assert.equal(moves.reduce((s, r) => s + r.so_luong_thay_doi, 0), 5); assert.ok(moves.some(r => r.loai_nhan === 'Khách trả hàng') && moves.some(r => r.loai_nhan === 'Trả hàng nhà cung cấp'));
-  // dòng tiền hợp nhất cộng lại ra dòng tiền ròng của báo cáo
-  const dt = await rows('dong_tien'); assert.equal(dt.reduce((s, r) => s + r.so_tien_co_dau, 0), 1450 - 800);
-  assert.ok(dt.some(r => r.nguon === 'thu_cong') && dt.some(r => r.nguon === 'he_thong'));
-  assert.equal((await rows('thanh_toan')).length, (await rows('dong_tien')).length - 2, 'thanh_toan = dòng tiền hệ thống, không gồm 2 phiếu lập tay');
-  const tc = await rows('thu_chi'); assert.deepEqual(tc.map(r => [r.loai_nhan, r.so_tien, r.hinh_thuc_nhan]).sort(), [['Chi', 200, 'Chuyển khoản'], ['Thu', 1000, 'Tiền mặt']]);
+  assert.ok((await rows('thanh_toan')).length > 0, 'thanh_toan có tiền hệ thống tự ghi');
   const th2 = await rows('tra_hang'); assert.equal(th2.length, 2); assert.ok(th2.some(r => r.loai === 'khach' && r.hoan_tien === 100) && th2.some(r => r.loai === 'ncc' && r.hoan_tien === 50));
   assert.match(th2[0].san_pham_tra, /Thịt bò x1/);
   const dn = await rows('don_nhap'); assert.equal(dn.length, 2); assert.equal((await rows('chi_tiet_don_nhap')).length, 2);
