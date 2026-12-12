@@ -145,8 +145,8 @@ const loadRecent = safe(async () => {
   if (rows.length >= recentLimit) $('#recent').insertAdjacentHTML('beforeend', `<tr><td colspan="4" style="text-align:center"><button id="moreBtn" type="button">Xem thêm đơn cũ hơn (đang hiện ${rows.length})</button></td></tr>`);
 });
 let cur = null;
-const open = safe(async id => {
-  const s = cur = await api('/api/stock-ins/' + id);
+const open = safe(async (id, data) => { // data = đơn máy chủ vừa trả về sau khi lưu, khỏi tải lại
+  const s = cur = data ?? await api('/api/stock-ins/' + id);
   const debt = Math.max(s.total - s.paid, 0);
   $('#detail').innerHTML = `<h2>Đơn nhập ${esc(s.code || '#' + s.id)} ${s.total ? payBadge(s.total, s.paid) : ''}</h2>
     <p class="muted">${time(s.created_at)} · ${esc(s.user_name || '')}${s.supplier ? ` · NCC: <b>${esc(s.supplier)}</b>` : ''}${s.note ? `<br>${esc(s.note)}` : ''}</p>
@@ -203,20 +203,24 @@ $('#detail').addEventListener('click', safe(async e => {
     const pay = document.querySelector('[name=epay]:checked').value, ship = num($('#eShip').value);
     if (!items.length && ship === cur.ship_fee && pay === editInitPay) return toast('Chưa thay đổi gì để lưu', true);
     if (!confirm(`Lưu sửa đơn nhập ${cur.code || ''}?\nTổng mới: ${$('#eTotal').textContent}\nTồn kho, lô, công nợ và sổ tiền sẽ điều chỉnh theo.`)) return;
-    await api(`/api/stock-ins/${cur.id}/edit`, { method: 'PATCH', body: { items, ship_fee: ship, pay_status: pay === editInitPay ? undefined : pay, reason } });
-    toast('Đã sửa đơn nhập'); refreshAlerts(); open(cur.id); loadRecent(); return;
+    const btn = e.target; btn.disabled = true; btn.textContent = 'Đang lưu…';
+    try {
+      const saved = await api(`/api/stock-ins/${cur.id}/edit`, { method: 'PATCH', body: { items, ship_fee: ship, pay_status: pay === editInitPay ? undefined : pay, reason } });
+      toast('Đã sửa đơn nhập'); open(cur.id, saved); refreshAlerts(); loadRecent(); return;
+    } finally { btn.disabled = false; btn.textContent = 'Lưu thay đổi'; }
   }
+  let saved;
   if (e.target.id === 'payBtn') {
-    await api(`/api/stock-ins/${cur.id}/pay`, { method: 'POST', body: { amount: num($('#payAmt').value) } });
+    saved = await api(`/api/stock-ins/${cur.id}/pay`, { method: 'POST', body: { amount: num($('#payAmt').value) } });
     toast('Đã ghi nhận thanh toán');
   } else if (e.target.id === 'retBtn') {
     const items = [...document.querySelectorAll('[data-ret]')].map(el => ({ product_id: cur.items[el.dataset.ret].product_id, qty: numq(el.value) })).filter(i => i.qty);
     if (!items.length) return toast('Nhập số lượng trả ở cột "SL trả NCC"', true);
     if (!confirm('Trả hàng cho NCC? Kho sẽ bị trừ và tiền đơn nhập giảm tương ứng.')) return;
-    await api(`/api/stock-ins/${cur.id}/return`, { method: 'POST', body: { items, note: $('#retNote').value } });
+    saved = await api(`/api/stock-ins/${cur.id}/return`, { method: 'POST', body: { items, note: $('#retNote').value } });
     toast('Đã ghi nhận trả hàng NCC'); refreshAlerts();
   } else return;
-  open(cur.id); loadRecent();
+  open(cur.id, saved); loadRecent();
 }));
 let pt; $('#product').oninput = () => { clearTimeout(pt); pt = setTimeout(loadRecent, 300); };
 $('#recent').onclick = e => { if (e.target.id === 'moreBtn') { recentLimit += 100; return loadRecent(); } const id = e.target.closest('tr[data-id]')?.dataset.id; if (id) open(id); };

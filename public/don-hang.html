@@ -96,8 +96,8 @@ const pickNeed = (o, i) => (o.status === 'cho_xac_nhan' ? i.ordered_qty : i.qty)
 const pickLines = (o, got) => o.items.map(i => { const need = pickNeed(o, i), n = got[i.product_id] || 0; return `<li class="${n >= need ? 'done' : ''}" data-pl="${i.product_id}"><input type="checkbox" data-pk="${i.product_id}" ${n >= need ? 'checked' : ''} aria-label="Đã soạn ${esc(i.name)}"> <span style="flex:1">${esc(i.name)} <span class="muted">${esc(i.sku)}</span></span><b>${qtyf(Math.min(n, need))}/${qtyf(need)}</b></li>`; }).join('');
 const pickDone = (o, got) => o.items.every(i => (got[i.product_id] || 0) >= pickNeed(o, i));
 
-const open = safe(async id => {
-  const o = current = await api('/api/orders/' + id);
+const open = safe(async (id, data) => { // data = đơn máy chủ vừa trả về sau khi lưu, khỏi tải lại
+  const o = current = data ?? await api('/api/orders/' + id);
   const confirming = o.status === 'cho_xac_nhan';
   const debt = noDebt(o.status) ? 0 : Math.max(o.total - o.paid, 0);
   const canReturn = ['hoan_thanh', 'da_giao'].includes(o.status) && o.items.some(i => i.qty > 0);
@@ -198,13 +198,16 @@ $('#detail').addEventListener('click', safe(async e => {
     const pay = document.querySelector('[name=epay]:checked').value;
     if (!items.length && pay === editInitPay) return toast('Chưa thay đổi gì để lưu', true);
     if (!confirm(`Lưu sửa đơn ${current.code}?\nTổng mới: ${$('#eTotal').textContent}\nTồn kho, công nợ và sổ tiền sẽ điều chỉnh theo.`)) return;
-    await api(`/api/orders/${current.id}/edit`, { method: 'PATCH', body: { items, pay_status: pay === editInitPay ? undefined : pay, reason } });
-    toast('Đã sửa đơn'); await open(current.id); return load();
+    const btn = e.target; btn.disabled = true; btn.textContent = 'Đang lưu…';
+    try {
+      const saved = await api(`/api/orders/${current.id}/edit`, { method: 'PATCH', body: { items, pay_status: pay === editInitPay ? undefined : pay, reason } });
+      toast('Đã sửa đơn'); await open(current.id, saved); return load();
+    } finally { btn.disabled = false; btn.textContent = 'Lưu thay đổi'; }
   }
   if (e.target.id === 'billA4' || e.target.id === 'bill80') return printBill(current, e.target.id === 'bill80');
   if (e.target.id === 'payBtn') {
-    await api(`/api/orders/${current.id}/pay`, { method: 'POST', body: { amount: num($('#payAmt').value) } });
-    toast('Đã ghi nhận thu tiền'); await open(current.id); return load();
+    const paid = await api(`/api/orders/${current.id}/pay`, { method: 'POST', body: { amount: num($('#payAmt').value) } });
+    toast('Đã ghi nhận thu tiền'); await open(current.id, paid); return load();
   }
   if (e.target.id === 'retBtn') {
     const items = [...document.querySelectorAll('.ret-in')].map(el => ({ product_id: current.items[el.dataset.ret].product_id, qty: numq(el.value) })).filter(i => i.qty);
@@ -212,7 +215,7 @@ $('#detail').addEventListener('click', safe(async e => {
     if (!confirm('Ghi nhận khách trả hàng? Hàng được cộng lại kho, tiền đơn giảm tương ứng (đơn đã trả tiền thì hoàn phần chênh).')) return;
     const o = await api(`/api/orders/${current.id}/return`, { method: 'POST', body: { items, note: $('#retNote').value } });
     const r = o.returns.at(-1);
-    toast(r.refund ? `Đã trả hàng. Hoàn lại khách ${vnd(r.refund)}` : `Đã trả hàng, giảm ${vnd(r.value)}`); await open(current.id); return load();
+    toast(r.refund ? `Đã trả hàng. Hoàn lại khách ${vnd(r.refund)}` : `Đã trả hàng, giảm ${vnd(r.value)}`); await open(current.id, o); return load();
   }
   const isConfirm = e.target.id === 'confirmBtn';
   const to = isConfirm ? 'da_xac_nhan' : e.target.dataset.to; if (!to) return;
@@ -228,7 +231,7 @@ $('#detail').addEventListener('click', safe(async e => {
   try {
     const o = await api(`/api/orders/${current.id}/status`, { method: 'POST', body });
     toast(isConfirm ? `Đã xác nhận đơn, tổng mới ${vnd(o.total)}` : 'Đã cập nhật đơn');
-    await open(current.id); load();
+    await open(current.id, o); load();
     if (isConfirm && confirm('In bill mới cho đơn này?')) printBill(current, false);
   } finally { e.target.disabled = false; }
 }));

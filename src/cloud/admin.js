@@ -158,22 +158,27 @@ async function productInput(db, b, old = {}) {
 const editsOf = (db, kind, id) => db.all('SELECT e.id, e.reason, e.before, e.after, e.created_at, u.full_name AS user_name FROM edit_log e LEFT JOIN users u ON u.id = e.user_id WHERE e.kind = ? AND e.ref_id = ? ORDER BY e.id DESC', kind, id)
   .then(rows => rows.map(e => { for (const k of ['before', 'after']) if (typeof e[k] === 'string') e[k] = JSON.parse(e[k]); return e; })); // dòng cũ trên web thật lưu dạng chuỗi
 async function getStockIn(db, id) {
-  const s = await db.get('SELECT s.*, u.full_name AS user_name FROM stock_ins s LEFT JOIN users u ON u.id = s.user_id WHERE s.id = ?', id);
+  const [s, items, returns, edits] = await Promise.all([
+    db.get('SELECT s.*, u.full_name AS user_name FROM stock_ins s LEFT JOIN users u ON u.id = s.user_id WHERE s.id = ?', id),
+    db.all(`SELECT i.product_id, p.name, p.sku, p.unit, i.qty, i.cost, l.lot_sku FROM stock_in_items i
+            JOIN products p ON p.id = i.product_id LEFT JOIN product_lots l ON l.id = i.lot_id WHERE i.stock_in_id = ? ORDER BY i.id`, id),
+    db.all('SELECT * FROM returns WHERE stock_in_id = ? ORDER BY id', id),
+    editsOf(db, 'don_nhap', id),
+  ]);
   if (!s) throw new HttpError(404, 'Không tìm thấy đơn nhập');
-  s.items = await db.all(`SELECT i.product_id, p.name, p.sku, p.unit, i.qty, i.cost, l.lot_sku FROM stock_in_items i
-                          JOIN products p ON p.id = i.product_id LEFT JOIN product_lots l ON l.id = i.lot_id WHERE i.stock_in_id = ? ORDER BY i.id`, id);
-  s.returns = await db.all('SELECT * FROM returns WHERE stock_in_id = ? ORDER BY id', id);
-  s.edits = await editsOf(db, 'don_nhap', id);
-  return s;
+  return Object.assign(s, { items, returns, edits });
 }
 
 // ---------- đơn hàng ----------
 async function getOrder(db, id) {
-  const o = await db.get('SELECT o.*, u.full_name AS updated_by_name FROM orders o LEFT JOIN users u ON u.id = o.updated_by WHERE o.id = ?', id);
+  const [o, items, returns, edits] = await Promise.all([
+    db.get('SELECT o.*, u.full_name AS updated_by_name FROM orders o LEFT JOIN users u ON u.id = o.updated_by WHERE o.id = ?', id),
+    itemsOf(db, id),
+    db.all('SELECT * FROM returns WHERE order_id = ? ORDER BY id', id),
+    editsOf(db, 'don_xuat', id),
+  ]);
   if (!o) throw new HttpError(404, 'Không tìm thấy đơn hàng');
-  o.items = await itemsOf(db, id);
-  o.returns = await db.all('SELECT * FROM returns WHERE order_id = ? ORDER BY id', id);
-  o.edits = await editsOf(db, 'don_xuat', id);
+  Object.assign(o, { items, returns, edits });
   delete o.token;
   return o;
 }
