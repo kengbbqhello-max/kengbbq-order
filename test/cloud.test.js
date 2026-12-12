@@ -49,7 +49,8 @@ test('toàn bộ luồng: phân quyền, lô nhập, bán quầy, khách đặt 
   assert.equal((await post('/api/products', nv, { sku: 'X', name: 'X', price: 1, low_stock: 1 })).status, 403);
   assert.equal((await call('/api/dashboard', { cookie: nv })).status, 403);
   assert.equal((await call('/api/dashboard', { cookie: kho })).status, 403);
-  assert.equal((await post('/api/pos/checkout', kho, { items: [] })).status, 403);
+  assert.equal((await post('/api/pos/checkout', kho, { items: [] })).status, 400, 'quản lý kho được bán (qua quyền, lỗi do giỏ trống)');
+  assert.equal((await call('/api/users', { cookie: kho })).status, 403, 'quản lý kho không tạo / xem tài khoản');
   assert.equal((await call('/api/orders')).status, 401);
   assert.equal((await call('/api/stock-moves', { cookie: nv })).status, 403);
   assert.equal((await call('/dashboard.html')).location, '/dang-nhap.html');

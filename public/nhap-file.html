@@ -79,7 +79,6 @@
 import { $, api, esc, toast, safe, initPage } from '/app.js';
 import { buildXlsx, buildCsv } from '/xlsx-lite.js';
 const me = await initPage();
-if (me.role !== 'admin') document.querySelector('#dtabs [data-admin]').remove(); // quản lý kho chỉ có phần nhập
 
 const COLS = [['sku', 'Mã (SKU)', 'text'], ['name', 'Tên sản phẩm', 'text'], ['unit', 'Đơn vị', 'text'], ['category', 'Phân loại', 'text'], ['price', 'Giá bán', 'money'], ['cost', 'Giá vốn', 'money'],
   ['low_stock', 'Tồn tối thiểu', 'qty'], ['active', 'Đang bán', 'text'], ['barcode', 'Mã vạch', 'text'], ['stock', 'Tồn kho thực tế', 'qty']];

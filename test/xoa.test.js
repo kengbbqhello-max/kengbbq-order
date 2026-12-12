@@ -44,9 +44,12 @@ test('mật khẩu khách: tạo ở trang Khách hàng chưa đăng nhập đư
   assert.deepEqual((await call('/api/customers', { cookie: admin })).data.map(x => [x.full_name, x.has_login]).sort(), [['Quán A', 1], ['Quán D', 1]]);
 });
 
-test('chỉ admin được xóa; xóa phải kèm danh sách hợp lệ', async () => {
+test('chỉ admin / quản lý kho được xóa; xóa phải kèm danh sách hợp lệ', async () => {
   const p = await prod('QUY1');
-  for (const who of [nv, kho]) assert.equal((await del('products', [p.id], who)).status, 403);
+  assert.equal((await del('products', [p.id], nv)).status, 403);
+  assert.equal((await del('products', [(await prod('QUY2')).id], kho)).data.deleted.length, 1);
+  assert.equal((await del('users', [1], kho)).status, 403, 'quản lý kho không xóa tài khoản');
+  assert.equal((await call('/api/admin/cleanup', { method: 'POST', cookie: kho, body: { confirm: 'XOA', scopes: ['ncc'] } })).status, 403);
   assert.equal((await call('/api/products/delete', { method: 'POST', body: { ids: [p.id] } })).status, 401);
   assert.equal((await del('products', [])).status, 400);
   assert.equal((await del('products', ['abc'])).status, 400);
@@ -63,7 +66,7 @@ test('xóa sản phẩm: chưa có lịch sử thì xóa, đã nhập/bán thì 
   assert.equal((await sql('SELECT 1 FROM products WHERE id IN (?,?)', free.id, free2.id)).length, 0);
   assert.equal(await stockOf(used.id), 5, 'sản phẩm bị chặn giữ nguyên');
   const log = (await call('/api/audit-log', { cookie: admin })).data.filter(x => x.entity === 'products');
-  assert.equal(log.length, 2); assert.ok(log.every(x => x.has_snapshot && x.user_name));
+  assert.equal(log.length, 3); assert.ok(log.every(x => x.has_snapshot && x.user_name));
   const snap = (await call('/api/audit-log/' + log[0].id, { cookie: admin })).data.snapshot;
   assert.ok(snap.product.sku, 'nhật ký lưu nội dung đã xóa');
   assert.equal((await del('products', [free.id])).data.blocked[0].reason, 'Không còn sản phẩm này', 'xóa 2 lần không lỗi hệ thống');

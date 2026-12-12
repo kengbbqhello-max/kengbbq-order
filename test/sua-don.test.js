@@ -85,7 +85,7 @@ test('sửa đơn xuất: số lượng, giá, thanh toán; kho, công nợ, s�
   assert.equal((await patch(`/api/orders/${sale.id}/edit`, { items: [{ product_id: p.id, qty: 0 }], reason: 'bỏ hết' })).status, 400, 'phải còn ít nhất 1 sản phẩm');
   assert.equal((await patch(`/api/orders/${sale.id}/edit`, { pay_status: 'unpaid', reason: 'x' })).status, 400, 'ghi nợ cần khách hàng');
   assert.equal((await patch(`/api/orders/${sale.id}/edit`, { reason: 'x', pay_status: 'paid' }, nv)).status, 403, 'chỉ admin sửa đơn xuất');
-  assert.equal((await patch(`/api/orders/${sale.id}/edit`, { reason: 'x', pay_status: 'paid' }, kho)).status, 403);
+  assert.equal((await patch(`/api/orders/${sale.id}/edit`, { reason: 'x' }, kho)).status, 400, 'quản lý kho sửa được đơn (lỗi do không đổi gì)');
   assert.equal((await patch(`/api/orders/${sale.id}/edit`, { reason: 'x' })).status, 400, 'không đổi gì');
   // đơn ghi nợ của khách: sửa giá rồi đánh dấu đã thanh toán
   const debt = (await call('/api/pos/checkout', { method: 'POST', body: { customer_id: cust.id, pay_status: 'unpaid', items: [{ product_id: p.id, qty: 2 }] } })).data;

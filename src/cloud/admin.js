@@ -13,12 +13,13 @@ import { verifySsoWeb, ssoFail } from './sso.js';
 import { khoSummary } from './summary.js';
 
 const ROLES = ['admin', 'kho', 'nhan_vien'];          // nhân sự nội bộ: chỉ những vai trò này vào được web quản trị
-const ALL_ROLES = [...ROLES, 'khach'];                 // + tài khoản khách (đăng nhập ở web đặt hàng riêng)
+const ALL_ROLES = [...ROLES, 'khach'];
+const isBoss = u => u.role === 'admin' || u.role === 'kho';                 // + tài khoản khách (đăng nhập ở web đặt hàng riêng)
 
 // Trang quản trị: ai được mở. Chưa đăng nhập thì chuyển về trang đăng nhập.
 export const PAGES = {
-  '/ban-hang.html': ['admin', 'nhan_vien'],
-  '/don-hang.html': ['admin', 'nhan_vien'],
+  '/ban-hang.html': ROLES,
+  '/don-hang.html': ROLES,
   '/san-pham.html': ROLES,
   '/nhap-hang.html': ['admin', 'kho'],
   '/kho.html': ['admin', 'kho'],
@@ -26,10 +27,10 @@ export const PAGES = {
   '/dashboard.html': ['admin'],
   '/nguoi-dung.html': ['admin'],
   '/qr-cua-hang.html': ROLES,
-  '/xuat-du-lieu.html': ['admin'],
+  '/xuat-du-lieu.html': ['admin', 'kho'],
   '/ton-kho.html': ['admin', 'kho'],
   '/nhap-file.html': ['admin', 'kho'],
-  '/khach-hang.html': ['admin', 'nhan_vien'],
+  '/khach-hang.html': ROLES,
   '/nha-cung-cap.html': ['admin', 'kho'],
 };
 const HOME = { admin: '/dashboard.html', kho: '/san-pham.html', nhan_vien: '/ban-hang.html' };
@@ -180,10 +181,12 @@ async function getOrder(db, id) {
 export function createAdminApp(env = {}) {
   const app = createRouter();
   const shopUrl = () => (env.SHOP_URL || '').replace(/\/$/, '');
-  const need = setupAuth(app, {
+  const baseNeed = setupAuth(app, {
     cookie: 'sid', roles: ROLES, rememberDays: 7, home: role => HOME[role],
     wrongAppMessage: () => `Tài khoản khách hàng đăng nhập ở web đặt hàng: ${shopUrl()}`,
   });
+  // Quản lý kho được mọi việc như admin (kể cả xóa), trừ Dashboard và trang Tài khoản (adminOnly).
+  const need = (...r) => baseNeed(...(r.includes('admin') ? [...r, 'kho'] : r)), adminOnly = baseNeed('admin');
   const needAny = need(...ROLES);
   // KẺNG BBQ TỔNG: đăng nhập một lần bằng mã 30 giây ký SYNC_SECRET (xem sso.js); không có tên tài khoản trong mã thì vào bằng tài khoản admin.
   app.get('/sso', async (req, res) => {
@@ -223,7 +226,7 @@ export function createAdminApp(env = {}) {
   registerDiffRoutes(app, need, { env, itemsOf, addPayment }); // phiếu giao cho chi nhánh + báo lệch số lượng
   registerStockReportRoutes(app, need); // báo cáo tổng tồn kho (admin, kho)
   registerExportRoutes(app, need); // xuất dữ liệu phân tích (admin)
-  registerDeleteRoutes(app, need); // xóa từng cái / hàng loạt, dọn dữ liệu thử, sao lưu, nhật ký (chỉ admin)
+  registerDeleteRoutes(app, need, adminOnly); // xóa từng cái / hàng loạt; tài khoản, dọn dữ liệu, sao lưu, nhật ký chỉ admin
 
   // ---------- khách hàng (công nợ, lịch sử mua) ----------
   app.get('/api/customers', need('admin', 'nhan_vien'), async (req, res) => {
@@ -239,7 +242,7 @@ export function createAdminApp(env = {}) {
   app.post('/api/customers', need('admin', 'nhan_vien'), async (req, res) => {
     const c = custInput(req.body ?? {});
     const pw = str(req.body?.password, 'mật khẩu', { max: 100 });
-    if (pw && req.user.role !== 'admin') throw new HttpError(403, 'Chỉ admin được đặt mật khẩu đăng nhập cho khách');
+    if (pw && !isBoss(req.user)) throw new HttpError(403, 'Chỉ admin / quản lý kho được đặt mật khẩu đăng nhập cho khách');
     if (pw && pw.length < 6) throw new HttpError(400, 'Mật khẩu tối thiểu 6 ký tự');
     const id = await req.db.tx(async t => {
       const id = pw
@@ -264,7 +267,7 @@ export function createAdminApp(env = {}) {
   app.patch('/api/customers/:id', need('admin', 'nhan_vien'), async (req, res) => {
     const { db } = req, id = (await getCustomer(db, int(req.params.id, 'id', 1))).id, c = custInput(req.body ?? {});
     await db.run('UPDATE users SET full_name = ?, phone = ?, address = ? WHERE id = ?', c.full_name, c.phone, c.address, id);
-    if (req.user.role === 'admin' && req.body && 'kk_branch_id' in req.body) // chi nhánh số mấy bên KIỂM KHO CN (trống = không in QR)
+    if (isBoss(req.user) && req.body && 'kk_branch_id' in req.body) // chi nhánh số mấy bên KIỂM KHO CN (trống = không in QR)
       await db.run('UPDATE users SET kk_branch_id = ? WHERE id = ?', req.body.kk_branch_id === '' || req.body.kk_branch_id == null ? null : int(req.body.kk_branch_id, 'chi nhánh KIỂM KHO', 1), id);
     res.json(await getCustomer(db, id));
   });
@@ -322,9 +325,9 @@ export function createAdminApp(env = {}) {
   });
 
   // ---------- người dùng (admin) ----------
-  app.get('/api/users', need('admin'), async (req, res) => res.json(await req.db.all(`SELECT ${userCols}, CASE WHEN password_hash LIKE '$2%' THEN 1 ELSE 0 END AS has_login FROM users ORDER BY role = 'khach', id`)));
+  app.get('/api/users', adminOnly, async (req, res) => res.json(await req.db.all(`SELECT ${userCols}, CASE WHEN password_hash LIKE '$2%' THEN 1 ELSE 0 END AS has_login FROM users ORDER BY role = 'khach', id`)));
 
-  app.post('/api/users', need('admin'), async (req, res) => {
+  app.post('/api/users', adminOnly, async (req, res) => {
     const { db } = req, b = req.body ?? {};
     const username = str(b.username, 'tên đăng nhập', { required: true, max: 50 });
     if (!/^[a-zA-Z0-9_.]+$/.test(username)) throw new HttpError(400, 'Tên đăng nhập chỉ gồm chữ không dấu, số, dấu chấm, gạch dưới');
@@ -337,7 +340,7 @@ export function createAdminApp(env = {}) {
     res.status(201).json(await db.get(`SELECT ${userCols} FROM users WHERE id = ?`, id));
   });
 
-  app.patch('/api/users/:id', need('admin'), async (req, res) => {
+  app.patch('/api/users/:id', adminOnly, async (req, res) => {
     const { db } = req, id = int(req.params.id, 'id', 1), b = req.body ?? {};
     const u = await db.get('SELECT * FROM users WHERE id = ?', id);
     if (!u) throw new HttpError(404, 'Không tìm thấy người dùng');
@@ -643,7 +646,7 @@ export function createAdminApp(env = {}) {
       const o = await t.get('SELECT id, channel, status, stock_taken, total FROM orders WHERE id = ? FOR UPDATE', id);
       if (!o) throw new HttpError(404, 'Không tìm thấy đơn hàng');
       if (!(NEXT[o.status] || []).includes(to)) throw new HttpError(409, 'Không thể chuyển đơn sang trạng thái này (có thể đơn vừa được người khác cập nhật, hãy tải lại)');
-      if (o.channel === 'quay' && req.user.role !== 'admin') throw new HttpError(403, 'Chỉ admin được hủy đơn tại quầy');
+      if (o.channel === 'quay' && !isBoss(req.user)) throw new HttpError(403, 'Chỉ admin / quản lý kho được hủy đơn tại quầy');
       if (o.status === 'da_huy' && (o.channel !== 'online' || await t.get('SELECT id FROM returns WHERE order_id = ? LIMIT 1', id)))
         throw new HttpError(409, 'Chỉ soạn lại được đơn khách đặt chưa từng trả hàng');
       // WHERE status = cũ: bấm 2 lần hoặc 2 người cùng bấm thì chỉ 1 lần có hiệu lực.
@@ -716,7 +719,7 @@ export function createAdminApp(env = {}) {
   });
 
   // ---------- dashboard (admin) ----------
-  app.get('/api/dashboard', need('admin'), async (req, res) => {
+  app.get('/api/dashboard', adminOnly, async (req, res) => {
     const { db } = req, days = int(req.query.days ?? 30, 'Số ngày', 1, 3660);
     // Ngày tính theo giờ Việt Nam (UTC+7). Đơn online tính doanh thu vào ngày giao (updated_at của trạng thái da_giao).
     const doneAt = "CASE o.channel WHEN 'online' THEN o.updated_at ELSE o.created_at END";

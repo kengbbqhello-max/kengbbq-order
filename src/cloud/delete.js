@@ -119,12 +119,12 @@ const KINDS = {
 
 const EXPORT_TABLES = ['users', 'categories', 'products', 'suppliers', 'product_lots', 'stock_ins', 'stock_in_items', 'orders', 'order_items', 'stock_moves', 'returns', 'payments', 'cash_categories', 'cash_entries', 'app_settings', 'audit_log'];
 
-export function registerDeleteRoutes(app, need) {
-  const admin = need('admin');
+export function registerDeleteRoutes(app, need, adminOnly) {
+  const manager = need('admin'); // gồm cả quản lý kho
 
   // POST /api/<loại>/delete  { ids: [...] }  → { deleted: [{id,name}], blocked: [{id,name,reason}] }
   for (const [kind, k] of Object.entries(KINDS)) {
-    app.post(`/api/${kind}/delete`, admin, async (req, res) => {
+    app.post(`/api/${kind}/delete`, kind === 'users' ? adminOnly : manager, async (req, res) => {
       const ids = req.body?.ids;
       if (!Array.isArray(ids) || !ids.length || ids.length > 500) throw new HttpError(400, 'Chọn từ 1 đến 500 mục để xóa');
       const deleted = [], blocked = [];
@@ -139,7 +139,7 @@ export function registerDeleteRoutes(app, need) {
   }
 
   // Dọn dữ liệu thử: gõ XOA để xác nhận. Chạy trọn trong 1 transaction, theo thứ tự đúng.
-  app.post('/api/admin/cleanup', admin, async (req, res) => {
+  app.post('/api/admin/cleanup', adminOnly, async (req, res) => {
     const b = req.body ?? {};
     if (b.confirm !== 'XOA') throw new HttpError(400, 'Gõ đúng chữ XOA (viết hoa) để xác nhận');
     const scopes = new Set(Array.isArray(b.scopes) ? b.scopes : []);
@@ -172,19 +172,19 @@ export function registerDeleteRoutes(app, need) {
   });
 
   // Tải bản sao lưu toàn bộ dữ liệu (JSON), không gồm mật khẩu và phiên đăng nhập. Supabase Free không tự sao lưu.
-  app.get('/api/admin/export', admin, async (req, res) => {
+  app.get('/api/admin/export', adminOnly, async (req, res) => {
     const out = { xuat_luc: new Date().toISOString(), tables: {} };
     for (const t of EXPORT_TABLES) out.tables[t] = await req.db.all(`SELECT * FROM ${t} ORDER BY id`);
     for (const u of out.tables.users) delete u.password_hash;
     res.set('content-disposition', `attachment; filename="sao-luu-keng-bbq-${new Date().toISOString().slice(0, 10)}.json"`).json(out);
   });
 
-  app.get('/api/audit-log', admin, async (req, res) => {
+  app.get('/api/audit-log', adminOnly, async (req, res) => {
     res.json(await req.db.all(`SELECT a.id, a.action, a.entity, a.entity_id, a.label, a.created_at, u.full_name AS user_name,
                                       (a.snapshot IS NOT NULL) AS has_snapshot
                                FROM audit_log a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 1000`));
   });
-  app.get('/api/audit-log/:id', admin, async (req, res) => {
+  app.get('/api/audit-log/:id', adminOnly, async (req, res) => {
     const r = await req.db.get('SELECT * FROM audit_log WHERE id = ?', int(req.params.id, 'id', 1));
     if (!r) throw new HttpError(404, 'Không tìm thấy');
     if (typeof r.snapshot === 'string') r.snapshot = JSON.parse(r.snapshot); // dòng cũ lưu dạng chuỗi

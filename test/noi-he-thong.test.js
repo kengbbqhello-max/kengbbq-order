@@ -30,8 +30,7 @@ test('đồng bộ sản phẩm sang KIỂM KHO CN: chỉ admin, gửi đúng d�
   assert.equal((await call('/api/users', { method: 'POST', cookie: admin, body: { username: 'kho1', password: 'matkhau1', full_name: 'Kho', role: 'kho' } })).status, 201);
   const kho = await login('kho1', 'matkhau1'), sent = []; let reply = { status: 200, body: { ok: true } };
   globalThis.fetch = async (u, init) => { sent.push({ url: String(u), secret: init.headers['X-Sync-Secret'], body: JSON.parse(init.body) }); return Response.json(reply.body, { status: reply.status }); };
-  assert.equal((await call('/api/kiemkho/dong-bo', { method: 'POST', cookie: kho })).status, 403);
-  assert.equal((await call('/api/kiemkho/dong-bo', { method: 'POST' })).status, 401);
+    assert.equal((await call('/api/kiemkho/dong-bo', { method: 'POST' })).status, 401);
   const ok = await call('/api/kiemkho/dong-bo', { method: 'POST', cookie: admin });
   assert.equal(ok.status, 200); assert.equal(ok.data.count, 2); assert.equal(sent.length, 1);
   assert.equal(sent[0].url, 'https://kk.test/internal/products'); assert.equal(sent[0].secret, 'test-secret');

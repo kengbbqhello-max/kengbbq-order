@@ -67,18 +67,18 @@ export const safe = fn => async (...a) => { try { return await fn(...a); } catch
 
 const MENU = [
   ['/dashboard.html', 'chart', 'Dashboard', ['admin']],
-  ['/ban-hang.html', 'receipt', 'Bán tại quầy', ['admin', 'nhan_vien']],
-  ['/don-hang.html', 'box', 'Đơn hàng', ['admin', 'nhan_vien']],
+  ['/ban-hang.html', 'receipt', 'Bán tại quầy', ['admin', 'kho', 'nhan_vien']],
+  ['/don-hang.html', 'box', 'Đơn hàng', ['admin', 'kho', 'nhan_vien']],
   ['/san-pham.html', 'meat', 'Sản phẩm', ['admin', 'kho', 'nhan_vien']],
   ['/nhap-hang.html', 'inbox', 'Nhập hàng', ['admin', 'kho']],
   ['/kho.html', 'store', 'Kho', ['admin', 'kho']],
   ['/ton-kho.html', 'clipboard', 'Tồn kho tổng', ['admin', 'kho']],
   ['/nhap-file.html', 'upload', 'Nhập xuất dữ liệu', ['kho']], // admin vào qua mục trên (cùng trang, 2 thẻ)
-  ['/khach-hang.html', 'contact', 'Khách hàng', ['admin', 'nhan_vien']],
+  ['/khach-hang.html', 'contact', 'Khách hàng', ['admin', 'kho', 'nhan_vien']],
   ['/nha-cung-cap.html', 'truck', 'Nhà cung cấp', ['admin', 'kho']],
   ['/in-tem.html', 'tag', 'In tem', ['admin', 'kho']],
   ['/qr-cua-hang.html', 'phone', 'QR đặt hàng', ['admin', 'kho', 'nhan_vien']],
-  ['/xuat-du-lieu.html', 'upload', 'Nhập xuất dữ liệu', ['admin']],
+  ['/xuat-du-lieu.html', 'upload', 'Nhập xuất dữ liệu', ['admin', 'kho']],
   ['/nguoi-dung.html', 'users', 'Tài khoản', ['admin']],
 ];
 export const BRAND = 'TỔNG KHO';
@@ -275,7 +275,7 @@ function wrapScanButton(input) {
 // Gắn ô tích chọn + nút 🗑 vào đầu mỗi dòng của bảng, thanh "Xóa đã chọn", và hộp xác nhận.
 // idOf(tr): lấy id của dòng (null = dòng tiêu đề nhóm / dòng trống, bỏ qua). Giữ ô đã tích khi trang tự làm mới danh sách.
 export function enableBulkDelete({ tbody, idOf, nameOf, endpoint, noun, hint = '', me, onDone }) {
-  if (me?.role !== 'admin') return;
+  if (!['admin', 'kho'].includes(me?.role)) return;
   const body = $(tbody), table = body.closest('table'), selected = new Set();
   const nm = tr => String((nameOf ? nameOf(tr) : tr.cells[1]?.innerText.split('\n')[0]) ?? '').trim();
   table.tHead?.rows[0]?.insertAdjacentHTML('afterbegin', '<th class="sel"><input type="checkbox" data-all aria-label="Chọn tất cả"></th>');

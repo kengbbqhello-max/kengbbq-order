@@ -70,7 +70,7 @@ const me = await initPage();
 const ACTIONS = {
   da_xac_nhan: [['dang_giao', 'Bắt đầu giao', 'primary'], ['da_giao', 'Đã giao', ''], ['da_huy', 'Hủy đơn (hoàn kho)', 'danger']],
   dang_giao: [['da_giao', 'Đã giao', 'primary'], ['da_huy', 'Hủy đơn (hoàn kho)', 'danger']],
-  hoan_thanh: me.role === 'admin' ? [['da_huy', 'Hủy đơn (hoàn kho)', 'danger']] : [],
+  hoan_thanh: ['admin', 'kho'].includes(me.role) ? [['da_huy', 'Hủy đơn (hoàn kho)', 'danger']] : [],
 };
 let current = null;
 const num = v => Math.max(0, Math.floor(Number(v) || 0));
@@ -128,7 +128,7 @@ const open = safe(async id => {
       ${confirming ? '<button class="primary" id="confirmBtn">✓ Xác nhận đơn &amp; trừ kho</button><button class="danger" data-to="da_huy">Hủy đơn</button>' : ''}
       ${o.status === 'da_huy' && o.channel === 'online' && !o.returns?.length ? '<button class="primary" data-to="cho_xac_nhan">↻ Soạn hàng lại đơn này</button>' : ''}
       ${(ACTIONS[o.status] || []).map(([s, label, cls]) => `<button class="${cls}" data-to="${s}">${label}</button>`).join('')}
-      ${me.role === 'admin' && ['da_xac_nhan', 'dang_giao', 'da_giao', 'hoan_thanh'].includes(o.status) ? '<button id="editBtn" type="button">✏ Sửa đơn</button>' : ''}
+      ${['admin', 'kho'].includes(me.role) && ['da_xac_nhan', 'dang_giao', 'da_giao', 'hoan_thanh'].includes(o.status) ? '<button id="editBtn" type="button">✏ Sửa đơn</button>' : ''}
       ${o.status !== 'cho_xac_nhan' && o.status !== 'da_huy' ? '<button id="billA4">🖨 In phiếu giao (A4)</button><button id="bill80">🖨 In bill 80mm</button>' : ''}
     </p>`;
   if ($('#pickBox')) bindPick(o);
@@ -265,7 +265,7 @@ if (qid) { $('#channel').value = ''; open(qid); }
 // ---- chi nhánh báo lệch số lượng so với phiếu giao (chỉ admin duyệt)
 const nf = n => Number(n).toLocaleString('vi-VN');
 async function loadDiffs() {
-  if (me.role !== 'admin') return;
+  if (!['admin', 'kho'].includes(me.role)) return;
   const list = await api('/api/order-diffs');
   $('#diffs').innerHTML = list.length ? `<div class="card"><h2>Chi nhánh báo lệch (${list.length})</h2>${list.map(d => {
     const money = d.items.reduce((s, l) => s + Math.round(l.actual * l.price) - Math.round(l.ordered * l.price), 0);
