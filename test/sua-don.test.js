@@ -129,3 +129,13 @@ test('đơn khách đặt đã hủy: soạn hàng lại, kho chỉ trừ khi x�
   assert.equal((await to('da_xac_nhan')).status, 200);
   assert.equal(await stock(), st - 1.5);
 });
+
+test('truy xuất theo sản phẩm: chỉ ra đơn xuất / đơn nhập chứa hàng đó, kèm số lượng', async () => {
+  const find = async (path, product) => (await call(`${path}?product=${encodeURIComponent(product)}`)).data;
+  for (const path of ['/api/orders', '/api/stock-ins']) {
+    const rows = await find(path, 'ba ch');
+    assert.ok(rows.length > 0, path); assert.match(rows[0].found, /^Ba chỉ × [\d.]+ kg/);
+    assert.deepEqual(await find(path, 'không có hàng này'), []);
+    assert.equal((await find(path, 'bch')).length, rows.length, 'tìm theo mã ra như theo tên');
+  }
+});

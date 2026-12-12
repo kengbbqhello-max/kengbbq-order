@@ -50,6 +50,7 @@
     </form>
     <section class="card">
       <h2>Đơn nhập gần đây</h2>
+      <p><label for="product">Lọc đơn có sản phẩm (tên / mã)</label><input id="product" type="search" placeholder="VD: ba chỉ"></p>
       <div style="overflow-x:auto"><table><thead><tr><th>Mã</th><th>Nhà cung cấp</th><th class="num">Tổng</th><th>Thanh toán</th></tr></thead><tbody id="recent"></tbody></table></div>
     </section>
   </div>
@@ -137,8 +138,8 @@ $('#inForm').onsubmit = safe(async e => {
 // ---- danh sách + chi tiết đơn nhập (thanh toán, trả hàng NCC) ----
 let recentLimit = 50; // bấm "Xem thêm" để xem đơn nhập cũ hơn
 const loadRecent = safe(async () => {
-  const rows = await api('/api/stock-ins?limit=' + recentLimit);
-  $('#recent').innerHTML = rows.map(s => `<tr class="click" data-id="${s.id}"><td><b>${esc(s.code || '#' + s.id)}</b><div class="muted">${time(s.created_at)}</div></td>
+  const rows = await api('/api/stock-ins?' + new URLSearchParams({ limit: recentLimit, product: $('#product').value.trim() }));
+  $('#recent').innerHTML = rows.map(s => `<tr class="click" data-id="${s.id}"><td><b>${esc(s.code || '#' + s.id)}</b><div class="muted">${time(s.created_at)}</div>${s.found ? `<div class="muted">${esc(s.found)}</div>` : ''}</td>
     <td>${esc(s.supplier || '—')}</td><td class="num">${vnd(s.total)}</td><td>${s.total ? payBadge(s.total, s.paid) : '<span class="muted">—</span>'}</td></tr>`).join('')
     || '<tr><td colspan="4" class="empty">Chưa có đơn nhập nào</td></tr>';
   if (rows.length >= recentLimit) $('#recent').insertAdjacentHTML('beforeend', `<tr><td colspan="4" style="text-align:center"><button id="moreBtn" type="button">Xem thêm đơn cũ hơn (đang hiện ${rows.length})</button></td></tr>`);
@@ -217,6 +218,7 @@ $('#detail').addEventListener('click', safe(async e => {
   } else return;
   open(cur.id); loadRecent();
 }));
+let pt; $('#product').oninput = () => { clearTimeout(pt); pt = setTimeout(loadRecent, 300); };
 $('#recent').onclick = e => { if (e.target.id === 'moreBtn') { recentLimit += 100; return loadRecent(); } const id = e.target.closest('tr[data-id]')?.dataset.id; if (id) open(id); };
 $('#close').onclick = () => $('#dlg').close();
 

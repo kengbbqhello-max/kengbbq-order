@@ -483,11 +483,18 @@ export function createAdminApp(env = {}) {
     res.status(201).json({ ...(await getStockIn(db, result.id)), lots: result.lots, lines: items.length });
   });
 
+  // Truy xuất theo sản phẩm (?product= tên / mã / mã vạch): chỉ lấy đơn có hàng đó, cột found = số lượng từng món khớp.
+  const byProduct = (req, table, fk, owner) => {
+    if (!req.query.product) return { cols: '', where: null, args: [] };
+    const k = `%${str(req.query.product, 'sản phẩm', { max: 100 })}%`, from = `FROM ${table} i JOIN products p ON p.id = i.product_id WHERE i.${fk} = ${owner}.id AND (p.name ILIKE ? OR p.sku ILIKE ? OR p.barcode ILIKE ?)`;
+    return { cols: `, (SELECT string_agg(p.name || ' × ' || trim_scale(i.qty) || ' ' || p.unit, ', ') ${from}) AS found`, where: `EXISTS (SELECT 1 ${from})`, args: [k, k, k] };
+  };
   app.get('/api/stock-ins', need('admin', 'kho'), async (req, res) => {
-    const by = req.query.supplier_id ? 'WHERE supplier_id = ' + int(req.query.supplier_id, 'Nhà cung cấp', 1) : '';
+    const f = byProduct(req, 'stock_in_items', 'stock_in_id', 'stock_ins');
+    const where = [req.query.supplier_id ? 'supplier_id = ' + int(req.query.supplier_id, 'Nhà cung cấp', 1) : null, f.where].filter(Boolean);
     res.json(await req.db.all(`SELECT id, code, supplier, supplier_id, total, ship_fee, paid, GREATEST(total - paid, 0) AS debt, created_at,
-                               (SELECT SUM(qty) FROM stock_in_items WHERE stock_in_id = stock_ins.id) AS item_count
-                               FROM stock_ins ${by} ORDER BY id DESC LIMIT ${lim(req, 200)}`));
+                               (SELECT SUM(qty) FROM stock_in_items WHERE stock_in_id = stock_ins.id) AS item_count${f.cols}
+                               FROM stock_ins ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ${lim(req, 200)}`, ...f.args, ...f.args));
   });
   app.get('/api/stock-ins/:id', need('admin', 'kho'), async (req, res) => res.json(await getStockIn(req.db, int(req.params.id, 'id', 1))));
   app.post('/api/stock-ins/:id/pay', need('admin', 'kho'), async (req, res) => {
@@ -617,9 +624,11 @@ export function createAdminApp(env = {}) {
     if (req.query.status) { where.push('status = ?'); args.push(str(req.query.status, 'trạng thái', { max: 20 })); }
     if (req.query.q) { const q = `%${str(req.query.q, 'từ khóa', { max: 100 })}%`; where.push('(code ILIKE ? OR customer_name ILIKE ? OR phone ILIKE ?)'); args.push(q, q, q); }
     if (req.query.unpaid === '1') where.push(`${DEBT_ORDER} AND total > paid`);
+    const f = byProduct(req, 'order_items', 'order_id', 'orders');
+    if (f.where) where.push(f.where);
     res.json(await req.db.all(`SELECT id, code, channel, status, customer_name, phone, address, total, paid, ${debtOf} AS debt, created_at, updated_at,
-                               (SELECT SUM(qty) FROM order_items WHERE order_id = orders.id) AS item_count
-                               FROM orders ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ${lim(req, 300)}`, ...args));
+                               (SELECT SUM(qty) FROM order_items WHERE order_id = orders.id) AS item_count${f.cols}
+                               FROM orders ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT ${lim(req, 300)}`, ...f.args, ...args, ...f.args));
   });
 
   app.get('/api/orders/:id', need('admin', 'nhan_vien'), async (req, res) => res.json(await getOrder(req.db, int(req.params.id, 'id', 1))));

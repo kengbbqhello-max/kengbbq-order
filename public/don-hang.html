@@ -51,6 +51,7 @@
       <select id="status"><option value="">Tất cả</option><option value="cho_xac_nhan">Chờ xác nhận</option><option value="da_xac_nhan">Đã xác nhận</option>
         <option value="dang_giao">Đang giao</option><option value="da_giao">Đã giao</option><option value="hoan_thanh">Hoàn thành</option><option value="da_huy">Đã hủy</option></select></div>
     <div><label for="q">Tìm mã đơn / tên / SĐT</label><input id="q"></div>
+    <div><label for="product">Có sản phẩm (tên / mã)</label><input id="product" type="search" placeholder="VD: ba chỉ"></div>
     <div style="flex:0 0 auto"><label><input type="checkbox" id="unpaid"> Chỉ đơn chưa thanh toán</label></div>
   </div>
   <div class="card" style="overflow-x:auto">
@@ -76,9 +77,9 @@ const noDebt = s => ['cho_xac_nhan', 'da_huy'].includes(s); // đơn chưa chố
 
 let limit = 300; // bấm "Xem thêm" để xem đơn cũ hơn
 const load = safe(async () => {
-  const p = new URLSearchParams({ channel: $('#channel').value, status: $('#status').value, q: $('#q').value, unpaid: $('#unpaid').checked ? 1 : 0, limit });
+  const p = new URLSearchParams({ channel: $('#channel').value, status: $('#status').value, q: $('#q').value, unpaid: $('#unpaid').checked ? 1 : 0, limit, product: $('#product').value.trim() });
   const list = await api('/api/orders?' + p);
-  $('#list').innerHTML = list.map(o => `<tr class="click" data-id="${o.id}"><td><b>${esc(o.code)}</b></td><td>${time(o.created_at)}</td>
+  $('#list').innerHTML = list.map(o => `<tr class="click" data-id="${o.id}"><td><b>${esc(o.code)}</b>${o.found ? `<div class="muted">${esc(o.found)}</div>` : ''}</td><td>${time(o.created_at)}</td>
     <td>${esc(o.customer_name) || '<span class="muted">Khách lẻ</span>'}<div class="muted">${esc(o.phone)}</div></td>
     <td>${o.channel === 'online' ? 'Khách đặt' : 'Tại quầy'}</td><td class="num">${o.item_count}</td><td class="num">${vnd(o.total)}</td>
     <td>${noDebt(o.status) ? '<span class="muted">—</span>' : payBadge(o.total, Math.min(o.paid, o.total))}</td><td>${badge(o.status)}</td></tr>`).join('')
@@ -257,7 +258,7 @@ $('#list').onclick = e => { if (e.target.id === 'moreBtn') { limit += 500; retur
    const id = e.target.closest('tr[data-id]')?.dataset.id; if (id) open(id); };
 $('#close').onclick = () => $('#dlg').close();
 for (const id of ['#channel', '#status', '#unpaid']) $(id).onchange = load;
-let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(load, 300); };
+let t; $('#q').oninput = $('#product').oninput = () => { clearTimeout(t); t = setTimeout(load, 300); };
 const qid = new URLSearchParams(location.search).get('id'); // mở từ trang Khách hàng
 if (qid) { $('#channel').value = ''; open(qid); }
 load(); setInterval(() => { if (!$('#dlg').open) load(); }, 20000);
