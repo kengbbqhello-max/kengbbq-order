@@ -1,4 +1,5 @@
 // Web quản trị TỔNG KHO: chuyển từ server.js (Express + SQLite) sang Pages Functions + Postgres. Nghiệp vụ giữ nguyên.
+import { registerDiffRoutes } from './branch-diff.js';
 import bwipjs from 'bwip-js/browser';
 import { createRouter } from './mini.js';
 import { HttpError, int, dec, r3, str, norm, HASH_SQL } from './util.js';
@@ -218,7 +219,8 @@ export function createAdminApp(env = {}) {
     res.json({ ok: true, count: payload.products.length, categories: payload.categories.length });
   });
   registerProductImportRoutes(app, need, productInput); // nhập / cập nhật sản phẩm từ file
-  registerEditRoutes(app, need, { getStockIn, getOrder, addPayment }); // sửa đơn nhập / đơn xuất sau khi lưu
+  registerEditRoutes(app, need, { getStockIn, getOrder, addPayment });
+  registerDiffRoutes(app, need, { env, itemsOf, addPayment }); // phiếu giao cho chi nhánh + báo lệch số lượng
   registerStockReportRoutes(app, need); // báo cáo tổng tồn kho (admin, kho)
   registerExportRoutes(app, need); // xuất dữ liệu phân tích (admin)
   registerDeleteRoutes(app, need); // xóa từng cái / hàng loạt, dọn dữ liệu thử, sao lưu, nhật ký (chỉ admin)

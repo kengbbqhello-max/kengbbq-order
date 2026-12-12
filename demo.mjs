@@ -27,6 +27,7 @@ await pg.exec(readFileSync('supabase/04-nhat-ky-xoa.sql', 'utf8')); // nhật k�
 await pg.exec(readFileSync('supabase/06-thu-chi.sql', 'utf8')); // sổ thu chi + sổ tiền
 await pg.exec(readFileSync('supabase/07-so-luong-thap-phan.sql', 'utf8')); // số lượng thập phân (kg lẻ)
 await pg.exec(readFileSync('supabase/09-sua-don.sql', 'utf8')); // nhật ký sửa đơn
+await pg.exec(readFileSync('supabase/11-bao-lech.sql', 'utf8')); // báo lệch phiếu giao
 await pg.exec(readFileSync('supabase/10-qr-chi-nhanh.sql', 'utf8')); // nối khách với chi nhánh KIỂM KHO CN
 // Doanh thu mẫu 28 ngày qua (quầy + đơn khách đã giao) để biểu đồ dashboard có hình dạng khi xem demo; chỉ nằm trong bộ nhớ.
 for (let d = 27; d >= 1; d--) for (const ch of ['quay', 'online']) {

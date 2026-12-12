@@ -9,6 +9,35 @@ const logEdit = (t, kind, ref, userId, reason, before, after) => t.run('INSERT I
   kind, ref.id, ref.code ?? '', userId, reason, JSON.stringify(before), JSON.stringify(after));
 const mapOf = (list, mk) => { if (list === undefined) return new Map(); if (!Array.isArray(list)) throw new HttpError(400, 'Danh sách dòng không hợp lệ'); return new Map(list.map(i => [int(i.product_id, 'Sản phẩm', 1), mk(i)])); };
 
+// Sửa số lượng/giá một đơn bán đã trừ kho, trong giao dịch t. want: Map product_id → { qty?, price? }.
+export async function applyOrderEdit(t, id, { reason, pay, want, userId, addPayment }) {
+    const o = await t.get('SELECT * FROM orders WHERE id = ? FOR UPDATE', id);
+    if (!o) throw new HttpError(404, 'Không tìm thấy đơn hàng');
+    if (!['da_xac_nhan', 'dang_giao', 'da_giao', 'hoan_thanh'].includes(o.status)) throw new HttpError(409, 'Đơn chờ xử lý thì chỉnh số lượng ở bước Xác nhận; đơn đã hủy không sửa được.');
+    const items = await t.all('SELECT * FROM order_items WHERE order_id = ? ORDER BY id', id);
+    for (const k of want.keys()) if (!items.some(i => i.product_id === k)) throw new HttpError(400, 'Có sản phẩm không thuộc đơn này');
+    const snap = list => list.map(i => ({ product_id: i.product_id, name: i.name, qty: i.qty, price: i.price }));
+    const before = { items: snap(items), total: o.total, paid: o.paid };
+    for (const it of items) {
+      const w = want.get(it.product_id); if (!w) continue;
+      const nq = w.qty ?? it.qty, np = w.price ?? it.price, delta = r3(it.qty - nq); // bán ít đi thì hàng về kho (delta dương)
+      if (delta) await moveStock(t, it.product_id, delta, 'sua_don_xuat', { orderId: id, userId: userId, note: reason });
+      if (delta || np !== it.price) await t.run('UPDATE order_items SET ordered_qty = COALESCE(ordered_qty, qty), qty = ?, price = ? WHERE id = ?', nq, np, it.id);
+      it.qty = nq; it.price = np;
+    }
+    if (!items.some(i => i.qty > 0)) throw new HttpError(400, 'Đơn phải còn ít nhất 1 sản phẩm. Nếu không giao nữa hãy hủy đơn.');
+    const total = items.reduce((s, i) => s + Math.round(i.price * i.qty), 0), had = Math.min(Math.max(o.paid, 0), o.total); // đơn quầy: paid có thể lớn hơn total (tiền khách đưa), chỉ tính phần thực thu
+    if (pay === 'unpaid' && !o.customer_id) throw new HttpError(400, 'Ghi nợ cần đơn có khách hàng (chọn khách khi bán)');
+    const target = pay === 'paid' ? total : pay === 'unpaid' ? 0 : (o.total > 0 && had >= o.total ? total : Math.min(had, total));
+    const diff = target - had, src = o.channel === 'quay' ? 'ban_quay' : 'cong_no';
+    if (diff > 0) await addPayment(t, 'thu', { customerId: o.customer_id, orderId: id, amount: diff, note: `Điều chỉnh khi sửa đơn: ${reason}`, userId: userId, source: src });
+    if (diff < 0) await addPayment(t, 'chi', { customerId: o.customer_id, orderId: id, amount: -diff, note: `Hoàn lại khi sửa đơn: ${reason}`, userId: userId, source: 'hoan_tien' });
+    await t.run('UPDATE orders SET total = ?, paid = ?, updated_by = ?, updated_at = now() WHERE id = ?', total, target, userId, id);
+    const after = { items: snap(items), total, paid: target };
+    if (JSON.stringify(before) === JSON.stringify({ ...after, paid: o.paid }) && target === o.paid) throw new HttpError(400, 'Không có gì thay đổi để lưu');
+    await logEdit(t, 'don_xuat', o, userId, reason, before, after);
+}
+
 export function registerEditRoutes(app, need, { getStockIn, getOrder, addPayment }) {
   // ---------- sửa đơn nhập (admin, kho) ----------
   app.patch('/api/stock-ins/:id/edit', need('admin', 'kho'), async (req, res) => {
@@ -55,33 +84,7 @@ export function registerEditRoutes(app, need, { getStockIn, getOrder, addPayment
     const { db } = req, id = int(req.params.id, 'id', 1), b = req.body ?? {};
     const reason = str(b.reason, 'lý do sửa', { required: true, max: 300 }), pay = payStatus(b.pay_status);
     const want = mapOf(b.items, i => ({ qty: i.qty === undefined ? undefined : dec(i.qty, 'Số lượng', 0, 1e6), price: i.price === undefined ? undefined : int(i.price, 'Đơn giá', 0, 1e12) }));
-    await db.tx(async t => {
-      const o = await t.get('SELECT * FROM orders WHERE id = ? FOR UPDATE', id);
-      if (!o) throw new HttpError(404, 'Không tìm thấy đơn hàng');
-      if (!['da_xac_nhan', 'dang_giao', 'da_giao', 'hoan_thanh'].includes(o.status)) throw new HttpError(409, 'Đơn chờ xử lý thì chỉnh số lượng ở bước Xác nhận; đơn đã hủy không sửa được.');
-      const items = await t.all('SELECT * FROM order_items WHERE order_id = ? ORDER BY id', id);
-      for (const k of want.keys()) if (!items.some(i => i.product_id === k)) throw new HttpError(400, 'Có sản phẩm không thuộc đơn này');
-      const snap = list => list.map(i => ({ product_id: i.product_id, name: i.name, qty: i.qty, price: i.price }));
-      const before = { items: snap(items), total: o.total, paid: o.paid };
-      for (const it of items) {
-        const w = want.get(it.product_id); if (!w) continue;
-        const nq = w.qty ?? it.qty, np = w.price ?? it.price, delta = r3(it.qty - nq); // bán ít đi thì hàng về kho (delta dương)
-        if (delta) await moveStock(t, it.product_id, delta, 'sua_don_xuat', { orderId: id, userId: req.user.id, note: reason });
-        if (delta || np !== it.price) await t.run('UPDATE order_items SET ordered_qty = COALESCE(ordered_qty, qty), qty = ?, price = ? WHERE id = ?', nq, np, it.id);
-        it.qty = nq; it.price = np;
-      }
-      if (!items.some(i => i.qty > 0)) throw new HttpError(400, 'Đơn phải còn ít nhất 1 sản phẩm. Nếu không giao nữa hãy hủy đơn.');
-      const total = items.reduce((s, i) => s + Math.round(i.price * i.qty), 0), had = Math.min(Math.max(o.paid, 0), o.total); // đơn quầy: paid có thể lớn hơn total (tiền khách đưa), chỉ tính phần thực thu
-      if (pay === 'unpaid' && !o.customer_id) throw new HttpError(400, 'Ghi nợ cần đơn có khách hàng (chọn khách khi bán)');
-      const target = pay === 'paid' ? total : pay === 'unpaid' ? 0 : (o.total > 0 && had >= o.total ? total : Math.min(had, total));
-      const diff = target - had, src = o.channel === 'quay' ? 'ban_quay' : 'cong_no';
-      if (diff > 0) await addPayment(t, 'thu', { customerId: o.customer_id, orderId: id, amount: diff, note: `Điều chỉnh khi sửa đơn: ${reason}`, userId: req.user.id, source: src });
-      if (diff < 0) await addPayment(t, 'chi', { customerId: o.customer_id, orderId: id, amount: -diff, note: `Hoàn lại khi sửa đơn: ${reason}`, userId: req.user.id, source: 'hoan_tien' });
-      await t.run('UPDATE orders SET total = ?, paid = ?, updated_by = ?, updated_at = now() WHERE id = ?', total, target, req.user.id, id);
-      const after = { items: snap(items), total, paid: target };
-      if (JSON.stringify(before) === JSON.stringify({ ...after, paid: o.paid }) && target === o.paid) throw new HttpError(400, 'Không có gì thay đổi để lưu');
-      await logEdit(t, 'don_xuat', o, req.user.id, reason, before, after);
-    });
+    await db.tx(t => applyOrderEdit(t, id, { reason, pay, want, userId: req.user.id, addPayment }));
     res.json(await getOrder(db, id));
   });
 }

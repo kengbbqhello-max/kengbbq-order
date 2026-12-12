@@ -182,3 +182,6 @@ test/            bài test
 - Tự động: tác vụ Windows chạy `scripts/sao-luu.mjs` mỗi giờ, chỉ sao lưu khi bản gần nhất quá chu kỳ. Đổi chu kỳ: `node scripts/dat-lich-sao-luu.mjs 6h|12h|24h|48h|7d` (xem: `... xem`). Mặc định 48 giờ.
 - Ngay lập tức: hub tổng, tab **Sao lưu** → file `.kbbak` mã hóa bằng mật khẩu (PBKDF2 + AES-GCM, mã hóa ngay trong trình duyệt).
 - Khôi phục: `node scripts/khoi-phuc.mjs <file>` (xem trước), `--db "<địa chỉ>"` (so với đích), thêm `--thuc-hien` mới ghi. Một giao dịch, bảng đích đã có dữ liệu thì bỏ qua, giữ nguyên id, đặt lại bộ đếm.
+
+## Phiếu giao và báo lệch của chi nhánh (demo, chờ duyệt deploy)
+- Chạy `supabase/11-bao-lech.sql` trước khi đẩy. Trang Đơn hàng (admin) có mục "Chi nhánh báo lệch": Duyệt thì sửa đơn theo số thực nhận (hàng về kho, tiền/công nợ tự tính), Từ chối phải ghi lý do.

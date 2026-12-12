@@ -12,7 +12,7 @@ export async function handle(request, { env, db, assets, cache = apps }) {
   if (!a) cache.set(mode, a = (mode === 'shop' ? createShopApp : createAdminApp)(env));
   try {
     const req = await makeReq(request, db), res = makeRes();
-    if (!req.path.startsWith('/api/') && request.method !== 'GET' && request.method !== 'HEAD') return new Response('Not found', { status: 404 });
+    if (!req.path.startsWith('/api/') && !req.path.startsWith('/internal/lech') && request.method !== 'GET' && request.method !== 'HEAD') return new Response('Not found', { status: 404 });
     if (await a.app.handle(req, res)) return res.toResponse();
     if (req.path.startsWith('/api/')) return Response.json({ error: 'Không tìm thấy' }, { status: 404 });
     const to = a.gate(req);

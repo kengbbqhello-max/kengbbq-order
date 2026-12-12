@@ -54,6 +54,7 @@
     <div><label for="product">Có sản phẩm (tên / mã)</label><input id="product" type="search" placeholder="VD: ba chỉ"></div>
     <div style="flex:0 0 auto"><label><input type="checkbox" id="unpaid"> Chỉ đơn chưa thanh toán</label></div>
   </div>
+  <div id="diffs"></div>
   <div class="card" style="overflow-x:auto">
     <table><thead><tr><th>Mã</th><th>Thời gian</th><th>Khách</th><th>Kênh</th><th class="num">SL</th><th class="num">Tổng</th><th>Thanh toán</th><th>Trạng thái</th></tr></thead>
       <tbody id="list"></tbody></table>
@@ -261,7 +262,26 @@ for (const id of ['#channel', '#status', '#unpaid']) $(id).onchange = load;
 let t; $('#q').oninput = $('#product').oninput = () => { clearTimeout(t); t = setTimeout(load, 300); };
 const qid = new URLSearchParams(location.search).get('id'); // mở từ trang Khách hàng
 if (qid) { $('#channel').value = ''; open(qid); }
-load(); setInterval(() => { if (!$('#dlg').open) load(); }, 20000);
+// ---- chi nhánh báo lệch số lượng so với phiếu giao (chỉ admin duyệt)
+const nf = n => Number(n).toLocaleString('vi-VN');
+async function loadDiffs() {
+  if (me.role !== 'admin') return;
+  const list = await api('/api/order-diffs');
+  $('#diffs').innerHTML = list.length ? `<div class="card"><h2>Chi nhánh báo lệch (${list.length})</h2>${list.map(d => {
+    const money = d.items.reduce((s, l) => s + Math.round(l.actual * l.price) - Math.round(l.ordered * l.price), 0);
+    return `<div style="border-top:1px solid #ddd;padding-top:10px;margin-top:10px"><b>${esc(d.code)}</b> · ${esc(d.cust || '')} · gửi ${time(d.created_at)}${d.sent_by ? ' · ' + esc(d.sent_by) : ''}${d.note ? '<div class="muted">Ghi chú: ' + esc(d.note) + '</div>' : ''}
+      <div style="overflow-x:auto"><table><thead><tr><th>Sản phẩm</th><th class="num">Phiếu giao</th><th class="num">Thực nhận</th><th class="num">Chênh tiền</th></tr></thead><tbody>${d.items.map(l => `<tr><td>${esc(l.name)}</td><td class="num">${nf(l.ordered)} ${esc(l.unit)}</td><td class="num"><b>${nf(l.actual)}</b></td><td class="num">${vnd(Math.round(l.actual * l.price) - Math.round(l.ordered * l.price))}</td></tr>`).join('')}</tbody></table></div>
+      <p>Đơn sẽ ${money < 0 ? 'giảm' : 'tăng'} <b>${vnd(Math.abs(money))}</b> <button class="primary" data-ok="${d.id}">Duyệt: tính lại bill, nhập lại kho</button> <button class="danger" data-no="${d.id}">Từ chối</button></p></div>`; }).join('')}</div>` : '';
+}
+$('#diffs').onclick = safe(async e => {
+  const ok = e.target.dataset.ok, no = e.target.dataset.no; if (!ok && !no) return;
+  let reason = '';
+  if (ok && !confirm('Duyệt báo lệch này? Đơn được tính lại theo số thực nhận, tồn kho và tiền tự điều chỉnh.')) return;
+  if (no && !(reason = prompt('Lý do từ chối (chi nhánh sẽ thấy):')?.trim())) return;
+  await api('/api/order-diffs/' + (ok || no) + '/decide', { method: 'POST', body: { approve: !!ok, reason } });
+  toast(ok ? 'Đã duyệt, đơn đã tính lại' : 'Đã từ chối'); await loadDiffs(); load();
+});
+load(); loadDiffs(); setInterval(() => { if (!$('#dlg').open) { load(); loadDiffs(); } }, 20000);
 
 enableBulkDelete({ tbody: '#list', idOf: tr => tr.dataset.id, nameOf: tr => tr.cells[1]?.innerText, endpoint: '/api/orders/delete', noun: 'đơn hàng', me, onDone: load,
   hint: 'Đơn đã bán / đã giao sẽ được HOÀN LẠI tồn kho, và bị bỏ khỏi doanh thu, công nợ, thanh toán.' });
