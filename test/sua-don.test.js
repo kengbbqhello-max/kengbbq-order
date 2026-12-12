@@ -112,3 +112,20 @@ test('sửa đơn: lịch sử kho, báo cáo tồn kho và xuất dữ liệu v
   assert.equal(Math.round((parts - r.nhap) * 10) / 10, 0, 'các nhóm NHẬP cộng lại bằng NHẬP'); assert.equal(Math.round((outs - r.xuat) * 10) / 10, 0, 'các nhóm XUẤT cộng lại bằng XUẤT');
   assert.equal((await call('/api/export/lich_su_kho')).status, 200);
 });
+
+test('đơn khách đặt đã hủy: soạn hàng lại, kho chỉ trừ khi xác nhận; đơn đã xác nhận sửa được', async () => {
+  const { id } = await env.db.get("INSERT INTO orders (code, channel, status, customer_id, total) VALUES ('DHLAI', 'online', 'cho_xac_nhan', ?, 600) RETURNING id", cust.id);
+  await env.db.run("INSERT INTO order_items (order_id, product_id, name, sku, price, cost, qty) VALUES (?, ?, 'Ba chỉ', 'BCH', 300, 100, 2)", id, p.id);
+  await call('/api/stock-ins', { method: 'POST', body: { items: [{ product_id: p.id, qty: 10, cost: 100 }] } });
+  const st = await stock(), to = status => call(`/api/orders/${id}/status`, { method: 'POST', body: { status } });
+  assert.equal((await to('da_xac_nhan')).status, 200);
+  assert.equal((await patch(`/api/orders/${id}/edit`, { items: [{ product_id: p.id, qty: 1.5 }], reason: 'khách bớt' })).status, 200);
+  assert.equal(await stock(), st - 1.5);
+  assert.equal((await to('da_huy')).status, 200);
+  assert.equal(await stock(), st);
+  const back = await to('cho_xac_nhan');
+  assert.equal(back.status, 200); assert.equal(back.data.status, 'cho_xac_nhan');
+  assert.equal(await stock(), st, 'mở lại chưa trừ kho');
+  assert.equal((await to('da_xac_nhan')).status, 200);
+  assert.equal(await stock(), st - 1.5);
+});

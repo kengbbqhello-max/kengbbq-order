@@ -15,6 +15,15 @@
   .box2 { background: var(--brown-50); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-top: 14px; }
   tr.changed td { background: #fff7ef; }
   #bill { display: none; }
+  @media (max-width: 640px) { /* điện thoại: mỗi sản phẩm trong đơn thành một khối, khỏi kéo ngang */
+    .stack, .stack tbody, .stack tfoot, .stack tbody tr { display: block; } .stack thead { display: none; }
+    .stack tbody tr { border-bottom: 1px solid var(--line); padding: 8px 0; }
+    .stack tbody td { display: flex; justify-content: space-between; align-items: center; gap: 12px; border: 0; padding: 4px 6px; text-align: right; }
+    .stack tbody td::before { content: attr(data-l); color: var(--muted, #7a6a5c); text-align: left; }
+    .stack tbody td:first-child { display: block; text-align: left; font-weight: 600; } .stack tbody td:first-child::before { content: none; }
+    .stack tfoot tr { display: flex; justify-content: space-between; }
+    .stack input { font-size: 16px; min-height: 42px; }
+  }
   @media print {
     body > *:not(#bill) { display: none !important; }
     @page { margin: 10mm; }
@@ -98,12 +107,12 @@ const open = safe(async id => {
     ${confirming && o.items.some(i => i.market_price) ? '<p class="badge warn" style="white-space:normal;margin-right:6px">Có sản phẩm thời giá: nhập đơn giá chốt ở ô viền cam (đang điền sẵn giá gần nhất).</p>' : ''}
     ${o.channel === 'online' && PICK_STATUS.includes(o.status) ? `<div class="box2 pick" id="pickBox"><div class="row" style="align-items:center"><b style="flex:1">📦 Soạn hàng <span class="muted" id="pickSum"></span></b><button class="primary" id="pickBtn" type="button">📷 Quét mã để soạn</button></div><ul id="pickList">${pickLines(o, pickGet(o.id))}</ul></div>` : ''}
     ${confirming ? '<p class="badge warn" style="white-space:normal">Khách đặt không giới hạn theo tồn kho. SL giao thực tế đã điền sẵn tối đa bằng tồn hiện có (dòng tô đỏ là thiếu hàng) — kiểm lại, sửa nếu cần (0 = không giao), rồi bấm Xác nhận.</p>' : ''}
-    <div style="overflow-x:auto"><table><thead><tr><th>Sản phẩm</th><th class="num">SL đặt</th>${confirming ? '<th class="num">Tồn kho</th>' : ''}<th class="num">${confirming ? 'SL giao thực tế' : 'SL giao'}</th><th class="num">Đơn giá</th><th class="num">Thành tiền</th>${canReturn ? '<th class="num">SL trả</th>' : ''}</tr></thead><tbody>
+    <div style="overflow-x:auto"><table class="stack"><thead><tr><th>Sản phẩm</th><th class="num">SL đặt</th>${confirming ? '<th class="num">Tồn kho</th>' : ''}<th class="num">${confirming ? 'SL giao thực tế' : 'SL giao'}</th><th class="num">Đơn giá</th><th class="num">Thành tiền</th>${canReturn ? '<th class="num">SL trả</th>' : ''}</tr></thead><tbody>
       ${o.items.map((i, n) => { if (confirming) i.qty = Math.min(i.ordered_qty, Math.max(0, i.stock)); return i; }).map((i, n) => `<tr class="${i.qty !== i.ordered_qty ? 'changed' : ''}"><td>${esc(i.name)}<div class="muted">${esc(i.sku)}</div></td>
-        <td class="num">${qtyf(i.ordered_qty)}</td>${confirming ? `<td class="num ${i.stock < i.ordered_qty ? 'minus' : ''}">${qtyf(i.stock)}</td>` : ''}
-        <td class="num">${confirming ? `<input class="qty-in" type="number" min="0" step="0.1" max="9999" value="${i.qty}" data-n="${n}" aria-label="Số lượng giao thực tế ${esc(i.name)}">` : i.qty}</td>
-        <td class="num">${confirming && i.market_price ? `<input class="price-in" inputmode="numeric" value="${i.price}" data-pn="${n}" aria-label="Đơn giá thời giá ${esc(i.name)}"><div class="muted">thời giá</div>` : vnd(i.price)}</td><td class="num" data-line="${n}">${vnd(Math.round(i.price * i.qty))}</td>
-        ${canReturn ? `<td class="num"><input class="ret-in" type="number" min="0" step="0.1" max="${i.qty}" value="0" data-ret="${n}" aria-label="Số lượng trả ${esc(i.name)}" ${i.qty ? '' : 'disabled'}></td>` : ''}</tr>`).join('')}
+        <td class="num" data-l="SL đặt">${qtyf(i.ordered_qty)}</td>${confirming ? `<td data-l="Tồn kho" class="num ${i.stock < i.ordered_qty ? 'minus' : ''}">${qtyf(i.stock)}</td>` : ''}
+        <td class="num" data-l="SL giao">${confirming ? `<input class="qty-in" type="number" min="0" step="0.1" max="9999" value="${i.qty}" data-n="${n}" aria-label="Số lượng giao thực tế ${esc(i.name)}">` : i.qty}</td>
+        <td class="num" data-l="Đơn giá">${confirming && i.market_price ? `<input class="price-in" inputmode="numeric" value="${i.price}" data-pn="${n}" aria-label="Đơn giá thời giá ${esc(i.name)}"><div class="muted">thời giá</div>` : vnd(i.price)}</td><td class="num" data-l="Thành tiền" data-line="${n}">${vnd(Math.round(i.price * i.qty))}</td>
+        ${canReturn ? `<td class="num" data-l="SL trả"><input class="ret-in" type="number" min="0" step="0.1" max="${i.qty}" value="0" data-ret="${n}" aria-label="Số lượng trả ${esc(i.name)}" ${i.qty ? '' : 'disabled'}></td>` : ''}</tr>`).join('')}
     </tbody><tfoot><tr><th colspan="${confirming ? 5 : 4}">Tổng cộng${noDebt(o.status) ? '' : ` · đã trả ${vnd(Math.min(o.paid, o.total))}`}</th><th class="num" id="dTotal">${vnd(o.items.reduce((s, i) => s + Math.round(i.price * i.qty), 0))}</th>${canReturn ? '<th></th>' : ''}</tr></tfoot></table></div>
     ${confirming ? `<div class="pay-choice"><label><input type="radio" name="pay" value="unpaid" checked> Chưa thanh toán (khách trả sau / COD)</label>
       <label><input type="radio" name="pay" value="paid"> Đã thanh toán</label></div>` : ''}
@@ -115,8 +124,9 @@ const open = safe(async id => {
       <div style="flex:0 0 auto"><button class="danger" id="retBtn">↩ Trả hàng / hoàn tiền</button></div></div>` : ''}
     <p class="row" style="margin-top:14px">
       ${confirming ? '<button class="primary" id="confirmBtn">✓ Xác nhận đơn &amp; trừ kho</button><button class="danger" data-to="da_huy">Hủy đơn</button>' : ''}
+      ${o.status === 'da_huy' && o.channel === 'online' && !o.returns?.length ? '<button class="primary" data-to="cho_xac_nhan">↻ Soạn hàng lại đơn này</button>' : ''}
       ${(ACTIONS[o.status] || []).map(([s, label, cls]) => `<button class="${cls}" data-to="${s}">${label}</button>`).join('')}
-      ${me.role === 'admin' && ['hoan_thanh', 'da_giao'].includes(o.status) ? '<button id="editBtn" type="button">✏ Sửa đơn</button>' : ''}
+      ${me.role === 'admin' && ['da_xac_nhan', 'dang_giao', 'da_giao', 'hoan_thanh'].includes(o.status) ? '<button id="editBtn" type="button">✏ Sửa đơn</button>' : ''}
       ${o.status !== 'cho_xac_nhan' && o.status !== 'da_huy' ? '<button id="billA4">🖨 In phiếu giao (A4)</button><button id="bill80">🖨 In bill 80mm</button>' : ''}
     </p>`;
   if ($('#pickBox')) bindPick(o);
@@ -158,10 +168,10 @@ let editInitPay = 'unpaid';
 const editMode = o => {
   const had = Math.min(Math.max(o.paid, 0), o.total), full = o.total > 0 && had >= o.total; editInitPay = full ? 'paid' : 'unpaid';
   $('#detail').innerHTML = `<h2>Sửa đơn ${esc(o.code)}</h2><p class="muted">Sửa số lượng, đơn giá hoặc trạng thái thanh toán. Tồn kho, công nợ khách và sổ tiền tự điều chỉnh theo; mỗi lần sửa được ghi lại kèm lý do. Hàng thêm vào đơn phải còn đủ tồn kho. Nếu chi nhánh đã quét QR nhập kho của đơn này thì phần sửa KHÔNG tự sang chi nhánh, hãy báo chi nhánh tự chỉnh.</p>
-    <div style="overflow-x:auto"><table><thead><tr><th>Sản phẩm</th><th class="num">Tồn kho</th><th class="num">SL</th><th class="num">Đơn giá (₫)</th><th class="num">Thành tiền</th></tr></thead><tbody>
-      ${o.items.map((i, n) => `<tr><td>${esc(i.name)}<div class="muted">${esc(i.sku)}</div></td><td class="num">${qtyf(i.stock)}</td>
-        <td class="num"><input class="qty-in" type="number" min="0" step="0.1" value="${i.qty}" data-eq="${n}" aria-label="Số lượng ${esc(i.name)}"></td>
-        <td class="num"><input class="price-in" type="number" min="0" step="1" value="${i.price}" data-ep="${n}" aria-label="Đơn giá ${esc(i.name)}"></td><td class="num" data-el="${n}"></td></tr>`).join('')}</tbody></table></div>
+    <div style="overflow-x:auto"><table class="stack"><thead><tr><th>Sản phẩm</th><th class="num">Tồn kho</th><th class="num">SL</th><th class="num">Đơn giá (₫)</th><th class="num">Thành tiền</th></tr></thead><tbody>
+      ${o.items.map((i, n) => `<tr><td>${esc(i.name)}<div class="muted">${esc(i.sku)}</div></td><td class="num" data-l="Tồn kho">${qtyf(i.stock)}</td>
+        <td class="num" data-l="SL"><input class="qty-in" type="number" min="0" step="0.1" value="${i.qty}" data-eq="${n}" aria-label="Số lượng ${esc(i.name)}"></td>
+        <td class="num" data-l="Đơn giá (₫)"><input class="price-in" type="number" min="0" step="1" value="${i.price}" data-ep="${n}" aria-label="Đơn giá ${esc(i.name)}"></td><td class="num" data-l="Thành tiền" data-el="${n}"></td></tr>`).join('')}</tbody></table></div>
     <div class="pay-choice" style="margin-top:10px"><label><input type="radio" name="epay" value="paid" ${full ? 'checked' : ''}> Đã thanh toán</label>
       <label><input type="radio" name="epay" value="unpaid" ${full ? '' : 'checked'} ${o.customer_id ? '' : 'disabled'}> Chưa thanh toán (ghi nợ khách)</label></div>
     ${o.customer_id ? '' : '<p class="muted">Đơn không gắn khách hàng nên không ghi nợ được.</p>'}${!full && had > 0 ? `<p class="muted">Đơn đang thu một phần (${vnd(had)}). Giữ nguyên lựa chọn thì giữ khoản đã thu; chọn "Chưa thanh toán" sẽ hoàn lại toàn bộ khoản đã thu trong sổ tiền.</p>` : ''}
@@ -205,6 +215,7 @@ $('#detail').addEventListener('click', safe(async e => {
   const isConfirm = e.target.id === 'confirmBtn';
   const to = isConfirm ? 'da_xac_nhan' : e.target.dataset.to; if (!to) return;
   if (to === 'da_huy' && !confirm('Chắc chắn hủy đơn này?')) return;
+  if (to === 'cho_xac_nhan') { if (!confirm('Mở lại đơn đã hủy để soạn hàng? Đơn về trạng thái Chờ xác nhận, kho chỉ bị trừ khi bạn bấm Xác nhận.')) return; sessionStorage.removeItem(pickKey(current.id)); }
   const body = { status: to };
   if (isConfirm) body.pay_status = document.querySelector('[name=pay]:checked')?.value;
   // Giao xong: hỏi khách đã trả tiền chưa (COD) — đơn ghi nợ thì chọn Hủy để giữ công nợ.

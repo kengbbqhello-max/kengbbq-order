@@ -39,6 +39,7 @@ const NEXT = {
   da_xac_nhan: ['dang_giao', 'da_giao', 'da_huy'],
   dang_giao: ['da_giao', 'da_huy'],
   hoan_thanh: ['da_huy'],
+  da_huy: ['cho_xac_nhan'], // soạn hàng lại đơn khách đặt đã hủy (kho đã hoàn lúc hủy, xác nhận lại mới trừ)
 };
 
 // Ngày theo giờ Việt Nam (UTC+7), dạng chữ YYYY-MM-DD để so sánh và hiển thị.
@@ -631,6 +632,8 @@ export function createAdminApp(env = {}) {
       if (!o) throw new HttpError(404, 'Không tìm thấy đơn hàng');
       if (!(NEXT[o.status] || []).includes(to)) throw new HttpError(409, 'Không thể chuyển đơn sang trạng thái này (có thể đơn vừa được người khác cập nhật, hãy tải lại)');
       if (o.channel === 'quay' && req.user.role !== 'admin') throw new HttpError(403, 'Chỉ admin được hủy đơn tại quầy');
+      if (o.status === 'da_huy' && (o.channel !== 'online' || await t.get('SELECT id FROM returns WHERE order_id = ? LIMIT 1', id)))
+        throw new HttpError(409, 'Chỉ soạn lại được đơn khách đặt chưa từng trả hàng');
       // WHERE status = cũ: bấm 2 lần hoặc 2 người cùng bấm thì chỉ 1 lần có hiệu lực.
       const r = await t.run('UPDATE orders SET status = ?, updated_by = ?, updated_at = now() WHERE id = ? AND status = ?', to, req.user.id, id, o.status);
       if (r.changes !== 1) throw new HttpError(409, 'Đơn vừa được cập nhật, hãy tải lại');

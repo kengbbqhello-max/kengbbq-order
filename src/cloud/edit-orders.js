@@ -50,7 +50,7 @@ export function registerEditRoutes(app, need, { getStockIn, getOrder, addPayment
     res.json(await getStockIn(db, id));
   });
 
-  // ---------- sửa đơn xuất = đơn bán đã hoàn thành / đã giao (chỉ admin) ----------
+  // ---------- sửa đơn xuất đã trừ kho: đã xác nhận / đang giao / đã giao / hoàn thành (chỉ admin) ----------
   app.patch('/api/orders/:id/edit', need('admin'), async (req, res) => {
     const { db } = req, id = int(req.params.id, 'id', 1), b = req.body ?? {};
     const reason = str(b.reason, 'lý do sửa', { required: true, max: 300 }), pay = payStatus(b.pay_status);
@@ -58,7 +58,7 @@ export function registerEditRoutes(app, need, { getStockIn, getOrder, addPayment
     await db.tx(async t => {
       const o = await t.get('SELECT * FROM orders WHERE id = ? FOR UPDATE', id);
       if (!o) throw new HttpError(404, 'Không tìm thấy đơn hàng');
-      if (!['hoan_thanh', 'da_giao'].includes(o.status)) throw new HttpError(409, 'Chỉ sửa được đơn đã bán / đã giao. Đơn chờ xử lý thì chỉnh số lượng ở bước Xác nhận.');
+      if (!['da_xac_nhan', 'dang_giao', 'da_giao', 'hoan_thanh'].includes(o.status)) throw new HttpError(409, 'Đơn chờ xử lý thì chỉnh số lượng ở bước Xác nhận; đơn đã hủy không sửa được.');
       const items = await t.all('SELECT * FROM order_items WHERE order_id = ? ORDER BY id', id);
       for (const k of want.keys()) if (!items.some(i => i.product_id === k)) throw new HttpError(400, 'Có sản phẩm không thuộc đơn này');
       const snap = list => list.map(i => ({ product_id: i.product_id, name: i.name, qty: i.qty, price: i.price }));
