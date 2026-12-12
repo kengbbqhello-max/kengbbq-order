@@ -728,35 +728,51 @@ export function createAdminApp(env = {}) {
                                            m.balance_after AS actual, m.delta * m.unit_cost AS value, m.note, u.full_name AS user_name
                                     FROM stock_moves m JOIN products p ON p.id = m.product_id LEFT JOIN users u ON u.id = m.user_id
                                     WHERE m.reason = ? AND ${movesInRange} ORDER BY m.id DESC LIMIT 100`, reason);
-    const writeOffs = await moves('huy_hang'), variances = await moves('dieu_chinh');
-    res.json({
-      days,
-      today: await kpi(today),
-      range: await kpi(inRange),
-      daily: await db.all(`SELECT ${doneDay} AS day,
+    const [writeOffs, variances, q_today, q_range, q_daily, q_daily_profit, q_stock_by_cat, q_top, q_online, q_low_stock, q_stock_value, q_receivable, q_payable, q_debtors, q_creditors] = await Promise.all([ // song song: database ở xa, chạy lần lượt là chậm
+      moves('huy_hang'),
+      moves('dieu_chinh'),
+      kpi(today),
+      kpi(inRange),
+      db.all(`SELECT ${doneDay} AS day,
                              SUM(CASE WHEN o.channel = 'quay' THEN o.total ELSE 0 END) AS quay,
                              SUM(CASE WHEN o.channel = 'online' THEN o.total ELSE 0 END) AS online
                            FROM orders o WHERE ${inRange} GROUP BY ${doneDay} ORDER BY day`),
-      daily_profit: await db.all(`SELECT ${doneDay} AS day, COALESCE(SUM(round((i.price - i.cost) * i.qty)), 0) AS profit
+      db.all(`SELECT ${doneDay} AS day, COALESCE(SUM(round((i.price - i.cost) * i.qty)), 0) AS profit
                                   FROM orders o JOIN order_items i ON i.order_id = o.id WHERE ${inRange} GROUP BY ${doneDay} ORDER BY day`),
-      stock_by_cat: await db.all(`SELECT COALESCE(c.name, 'Khác') AS name, COALESCE(SUM(p.stock * p.cost), 0) AS value, COUNT(*) AS n
+      db.all(`SELECT COALESCE(c.name, 'Khác') AS name, COALESCE(SUM(p.stock * p.cost), 0) AS value, COUNT(*) AS n
                                  FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.active = 1 GROUP BY COALESCE(c.name, 'Khác') ORDER BY value DESC LIMIT 12`),
-      top: await db.all(`SELECT MAX(i.name) AS name, SUM(i.qty) AS qty, SUM(round(i.price * i.qty)) AS revenue
+      db.all(`SELECT MAX(i.name) AS name, SUM(i.qty) AS qty, SUM(round(i.price * i.qty)) AS revenue
                          FROM orders o JOIN order_items i ON i.order_id = o.id WHERE ${inRange}
                          GROUP BY i.product_id ORDER BY qty DESC LIMIT 5`),
-      online: await db.all("SELECT status, COUNT(*) AS n FROM orders WHERE channel = 'online' GROUP BY status"),
-      low_stock: await db.all('SELECT id, sku, name, stock, low_stock, unit FROM products WHERE active = 1 AND stock <= low_stock ORDER BY stock, name LIMIT 20'),
-      stock_value: (await db.get('SELECT COALESCE(SUM(stock * cost), 0) AS v FROM products WHERE active = 1')).v,
+      db.all("SELECT status, COUNT(*) AS n FROM orders WHERE channel = 'online' GROUP BY status"),
+      db.all('SELECT id, sku, name, stock, low_stock, unit FROM products WHERE active = 1 AND stock <= low_stock ORDER BY stock, name LIMIT 20'),
+      db.get('SELECT COALESCE(SUM(stock * cost), 0) AS v FROM products WHERE active = 1'),
+      db.get(`SELECT COALESCE(SUM(GREATEST(total - paid, 0)), 0) AS v FROM orders WHERE ${DEBT_ORDER}`),
+      db.get('SELECT COALESCE(SUM(GREATEST(total - paid, 0)), 0) AS v FROM stock_ins'),
+      db.all(`SELECT u.id, u.full_name AS name, u.phone, ${custDebt} AS debt FROM users u WHERE u.role = 'khach' AND ${custDebt} > 0 ORDER BY debt DESC LIMIT 10`),
+      db.all(`SELECT s.id, s.name, s.phone, ${supDebt} AS debt FROM suppliers s WHERE ${supDebt} > 0 ORDER BY debt DESC LIMIT 10`),
+    ]);
+    res.json({
+      days,
+      today: q_today,
+      range: q_range,
+      daily: q_daily,
+      daily_profit: q_daily_profit,
+      stock_by_cat: q_stock_by_cat,
+      top: q_top,
+      online: q_online,
+      low_stock: q_low_stock,
+      stock_value: q_stock_value.v,
       write_offs: writeOffs,
       write_off_value: -writeOffs.reduce((s, m) => s + m.value, 0),
       variances,
       variance_short: -variances.filter(m => m.delta < 0).reduce((s, m) => s + m.value, 0),
       variance_over: variances.filter(m => m.delta > 0).reduce((s, m) => s + m.value, 0),
       // Công nợ: khách nợ mình (phải thu) và mình nợ NCC (phải trả).
-      receivable: (await db.get(`SELECT COALESCE(SUM(GREATEST(total - paid, 0)), 0) AS v FROM orders WHERE ${DEBT_ORDER}`)).v,
-      payable: (await db.get('SELECT COALESCE(SUM(GREATEST(total - paid, 0)), 0) AS v FROM stock_ins')).v,
-      debtors: await db.all(`SELECT u.id, u.full_name AS name, u.phone, ${custDebt} AS debt FROM users u WHERE u.role = 'khach' AND ${custDebt} > 0 ORDER BY debt DESC LIMIT 10`),
-      creditors: await db.all(`SELECT s.id, s.name, s.phone, ${supDebt} AS debt FROM suppliers s WHERE ${supDebt} > 0 ORDER BY debt DESC LIMIT 10`),
+      receivable: q_receivable.v,
+      payable: q_payable.v,
+      debtors: q_debtors,
+      creditors: q_creditors,
     });
   });
 

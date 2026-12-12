@@ -100,13 +100,23 @@
 <div id="tip" role="tooltip"></div>
 <script type="module">
 import { $, api, vnd, esc, badge, safe, initPage, time, ic } from '/app.js';
-await initPage();
+const me = await initPage();
+let seq = 0;
+const stale = document.body.appendChild(Object.assign(document.createElement('div'), { textContent: 'Đang cập nhật số liệu…', hidden: true, style: 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:50;background:#3a2416;color:#fff;padding:6px 14px;border-radius:99px;font-size:13px' }));
 document.querySelectorAll('[data-i]').forEach(e => (e.innerHTML = ic(e.dataset.i)));
 const short = n => n >= 1e9 ? (n / 1e9).toFixed(1).replace('.0', '') + ' tỷ' : n >= 1e6 ? (n / 1e6).toFixed(1).replace('.0', '') + ' tr' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(n);
 const dm = d => d.slice(8, 10) + '/' + d.slice(5, 7);
 
-const load = safe(async () => {
-  const d = await api('/api/dashboard?days=' + $('#days').value);
+const load = safe(async () => { // hiện ngay số lần trước, rồi thay bằng số mới
+  const url = '/api/dashboard?days=' + $('#days').value, key = 'swr:' + me.id + ':' + url, n = ++seq, old = localStorage.getItem(key);
+  if (old) { paint(JSON.parse(old)); stale.hidden = false; }
+  try {
+    const d = await api(url); if (n !== seq) return;
+    try { localStorage.setItem(key, JSON.stringify(d)); } catch {}
+    paint(d);
+  } finally { if (n === seq) stale.hidden = true; }
+});
+const paint = d => {
   const dd = fillDays(d);
   const pending = d.online.find(s => s.status === 'cho_xac_nhan')?.n || 0;
   $('#tiles').innerHTML = [
@@ -141,7 +151,7 @@ const load = safe(async () => {
   $('#low').innerHTML = d.low_stock.map(p => `<tr><td>${esc(p.name)}<div class="muted">${esc(p.sku)}</div></td><td class="num ${p.stock ? '' : 'minus'}">${p.stock === 0 ? '⚠ Hết hàng' : p.stock + ' ' + esc(p.unit)}</td><td class="num">${qtyf(p.low_stock)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">Không có sản phẩm nào sắp hết</td></tr>';
   $('#online').innerHTML = ['cho_xac_nhan', 'da_xac_nhan', 'dang_giao', 'da_giao', 'da_huy'].map(s =>
     `<div class="tile">${badge(s)}<div class="big">${d.online.find(x => x.status === s)?.n || 0}</div></div>`).join('');
-});
+};
 
 const NS = 'http://www.w3.org/2000/svg';
 const COL = { s1: '#a0602a', s2: '#00a888', s3: '#2f7a3f', s4: '#c46a28', grid: '#eadfd4', txt: '#84705f' };
