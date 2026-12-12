@@ -5,7 +5,7 @@ import { HttpError, int, dec, r3, str } from './util.js';
 import { moveStock } from './core.js';
 
 const payStatus = v => { if (v === undefined || v === null || v === '') return undefined; if (v !== 'paid' && v !== 'unpaid') throw new HttpError(400, 'Trạng thái thanh toán không hợp lệ'); return v; };
-const logEdit = (t, kind, ref, userId, reason, before, after) => t.run('INSERT INTO edit_log (kind, ref_id, ref_code, user_id, reason, before, after) VALUES (?,?,?,?,?,?::jsonb,?::jsonb)',
+const logEdit = (t, kind, ref, userId, reason, before, after) => t.run('INSERT INTO edit_log (kind, ref_id, ref_code, user_id, reason, before, after) VALUES (?,?,?,?,?,?::text::jsonb,?::text::jsonb)',
   kind, ref.id, ref.code ?? '', userId, reason, JSON.stringify(before), JSON.stringify(after));
 const mapOf = (list, mk) => { if (list === undefined) return new Map(); if (!Array.isArray(list)) throw new HttpError(400, 'Danh sách dòng không hợp lệ'); return new Map(list.map(i => [int(i.product_id, 'Sản phẩm', 1), mk(i)])); };
 

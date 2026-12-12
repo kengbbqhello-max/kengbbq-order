@@ -139,3 +139,10 @@ test('truy xuất theo sản phẩm: chỉ ra đơn xuất / đơn nhập chứa
     assert.equal((await find(path, 'bch')).length, rows.length, 'tìm theo mã ra như theo tên');
   }
 });
+
+test('lịch sử sửa lưu dạng chuỗi (lỗi mã hóa 2 lần trên web thật) vẫn mở được đơn', async () => {
+  const si = (await call('/api/stock-ins', { method: 'POST', body: { items: [{ product_id: p.id, qty: 1, cost: 100 }] } })).data;
+  await env.db.run("INSERT INTO edit_log (kind, ref_id, ref_code, reason, before, after) VALUES ('don_nhap', ?, '', 'cũ', to_jsonb(?::text), to_jsonb(?::text))", si.id, '{"items":[],"total":1}', '{"items":[],"total":2}');
+  const r = await call(`/api/stock-ins/${si.id}`);
+  assert.equal(r.data.edits[0].after.total, 2);
+});

@@ -8,7 +8,7 @@ const vnd = n => Number(n).toLocaleString('vi-VN') + ' ₫';
 const json = o => JSON.stringify(o);
 
 async function audit(t, user, action, entity, entityId, label, snapshot) {
-  await t.run('INSERT INTO audit_log (user_id, action, entity, entity_id, label, snapshot) VALUES (?,?,?,?,?,?::jsonb)',
+  await t.run('INSERT INTO audit_log (user_id, action, entity, entity_id, label, snapshot) VALUES (?,?,?,?,?,?::text::jsonb)',
     user.id, action, entity, entityId, label, json(snapshot ?? null));
 }
 const row = (t, table, id) => t.get(`SELECT to_jsonb(x) AS j FROM ${table} x WHERE id = ?`, id).then(r => r?.j);
@@ -187,6 +187,7 @@ export function registerDeleteRoutes(app, need) {
   app.get('/api/audit-log/:id', admin, async (req, res) => {
     const r = await req.db.get('SELECT * FROM audit_log WHERE id = ?', int(req.params.id, 'id', 1));
     if (!r) throw new HttpError(404, 'Không tìm thấy');
+    if (typeof r.snapshot === 'string') r.snapshot = JSON.parse(r.snapshot); // dòng cũ lưu dạng chuỗi
     res.json(r);
   });
 }
