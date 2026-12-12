@@ -32,7 +32,7 @@ compatibility_flags = ["nodejs_compat"]
 
 # Cho code chạy gần database (Supabase Tokyo), đỡ mỗi truy vấn một vòng xa
 [placement]
-region = "aws:ap-northeast-1"
+mode = "smart"
 
 [vars]
 APP_MODE = "${mode}"
