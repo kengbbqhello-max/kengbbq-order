@@ -4,6 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Khách hàng · TỔNG KHO</title>
 <link rel="icon" href="/logo.png"><!--pwa--><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Kho Tổng"><!--/pwa-->
+<link rel="preload" as="font" type="font/woff2" href="/fonts/plus-jakarta-sans-vietnamese-wght-normal.woff2" crossorigin><link rel="preload" as="font" type="font/woff2" href="/fonts/plus-jakarta-sans-latin-wght-normal.woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <style>
   .debt { color: var(--danger); font-weight: 700; }
@@ -63,7 +64,7 @@ const load = safe(async () => {
   renderList();
 });
 
-const open = safe(async id => {
+const open = safe(async (id, refresh = false) => {
   const c = cur = await api('/api/customers/' + id);
   $('#detail').innerHTML = `<div class="page-head" style="margin-bottom:6px"><h2 style="margin:0">${esc(c.full_name)}</h2><span class="muted">Mã: ${esc(c.username)}</span></div>
     <p>${c.phone ? `📞 <a href="tel:${esc(c.phone)}">${esc(c.phone)}</a>` : '<span class="muted">Chưa có SĐT</span>'}<br>${esc(c.address || '')}<br>${c.kk_branch_id ? `📱 Nối KIỂM KHO CN: chi nhánh số <b>${c.kk_branch_id}</b> (phiếu giao có QR nhập kho)` : '<span class="muted">Chưa nối KIỂM KHO CN (phiếu giao không có QR)</span>'}</p>
@@ -103,7 +104,8 @@ const open = safe(async id => {
         <td>${esc(p.note)}<div class="muted">${esc(p.user_name || '')}</div></td></tr>`).join('')
         || '<tr><td colspan="4" class="empty">Chưa có lần thu nợ nào</td></tr>'}
     </tbody></table></div>`;
-  load();
+  document.querySelectorAll('#list tr[data-id]').forEach(tr => tr.classList.toggle('on', Number(tr.dataset.id) === c.id));
+  if (refresh) load();
   if (innerWidth < 1000) $('#detail').scrollIntoView({ behavior: 'smooth' });
 });
 
@@ -121,7 +123,7 @@ $('#f').onsubmit = safe(async e => {
   if (editing && ['admin', 'kho'].includes(me.role)) body.kk_branch_id = $('#fk').value;
   if (!editing && $('#fpw').value) body.password = $('#fpw').value;
   const c = await api(editing ? '/api/customers/' + editing.id : '/api/customers', { method: editing ? 'PATCH' : 'POST', body });
-  $('#dlg').close(); toast(editing ? 'Đã lưu thông tin' : `Đã thêm khách ${c.full_name} (mã ${c.username})`); open(c.id);
+  $('#dlg').close(); toast(editing ? 'Đã lưu thông tin' : `Đã thêm khách ${c.full_name} (mã ${c.username})`); open(c.id, true);
 });
 $('#cancel').onclick = () => $('#dlg').close();
 $('#addBtn').onclick = () => openForm(null);
@@ -136,13 +138,13 @@ $('#detail').addEventListener('submit', safe(async e => {
   if (e.target.id !== 'payForm') return;
   e.preventDefault();
   await api(`/api/customers/${cur.id}/payments`, { method: 'POST', body: { amount: Number($('#payAmt').value), note: $('#payNote').value } });
-  toast('Đã ghi nhận thu nợ'); open(cur.id);
+  toast('Đã ghi nhận thu nợ'); open(cur.id, true);
 }));
 const setPassword = safe(async () => {
   const pw = prompt(`Mật khẩu đăng nhập web đặt hàng cho "${cur.full_name}" (tối thiểu 6 ký tự).\nTên đăng nhập của khách: ${cur.username}`);
   if (!pw) return;
   await api(`/api/customers/${cur.id}/password`, { method: 'POST', body: { password: pw } });
-  toast('Đã đặt mật khẩu: khách đăng nhập được web đặt hàng'); load(); open(cur.id);
+  toast('Đã đặt mật khẩu: khách đăng nhập được web đặt hàng'); open(cur.id, true);
 });
 $('#list').onclick = e => { const id = e.target.closest('tr[data-id]')?.dataset.id; if (id) open(id); };
 let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(renderList, 60); };

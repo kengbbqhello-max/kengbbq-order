@@ -4,6 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Nhà cung cấp · TỔNG KHO</title>
 <link rel="icon" href="/logo.png"><!--pwa--><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Kho Tổng"><!--/pwa-->
+<link rel="preload" as="font" type="font/woff2" href="/fonts/plus-jakarta-sans-vietnamese-wght-normal.woff2" crossorigin><link rel="preload" as="font" type="font/woff2" href="/fonts/plus-jakarta-sans-latin-wght-normal.woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <style>
   .debt { color: var(--danger); font-weight: 700; }
@@ -62,7 +63,7 @@ const load = safe(async () => {
   renderList();
 });
 
-const open = safe(async id => {
+const open = safe(async (id, refresh = false) => {
   const s = cur = await api('/api/suppliers/' + id);
   $('#detail').innerHTML = `<h2 style="margin-bottom:6px">${esc(s.name)}</h2>
     <p>${s.phone ? `📞 <a href="tel:${esc(s.phone)}">${esc(s.phone)}</a>` : '<span class="muted">Chưa có SĐT</span>'}<br>${esc(s.address || '')}
@@ -100,7 +101,8 @@ const open = safe(async id => {
         <td>${esc(p.note)}<div class="muted">${esc(p.user_name || '')}</div></td></tr>`).join('')
         || '<tr><td colspan="4" class="empty">Chưa có lần trả tiền nào</td></tr>'}
     </tbody></table></div>`;
-  load();
+  document.querySelectorAll('#list tr[data-id]').forEach(tr => tr.classList.toggle('on', Number(tr.dataset.id) === s.id));
+  if (refresh) load();
   if (innerWidth < 1000) $('#detail').scrollIntoView({ behavior: 'smooth' });
 });
 
@@ -115,7 +117,7 @@ $('#f').onsubmit = safe(async e => {
   e.preventDefault();
   const body = { name: $('#fn').value, phone: $('#fp').value, address: $('#fa').value, note: $('#fnote').value, active: $('#factive').checked };
   const s = await api(editing ? '/api/suppliers/' + editing.id : '/api/suppliers', { method: editing ? 'PATCH' : 'POST', body });
-  $('#dlg').close(); toast(editing ? 'Đã lưu thông tin' : `Đã thêm nhà cung cấp ${s.name}`); open(s.id);
+  $('#dlg').close(); toast(editing ? 'Đã lưu thông tin' : `Đã thêm nhà cung cấp ${s.name}`); open(s.id, true);
 });
 $('#cancel').onclick = () => $('#dlg').close();
 $('#addBtn').onclick = () => openForm(null);
@@ -129,7 +131,7 @@ $('#detail').addEventListener('submit', safe(async e => {
   if (e.target.id !== 'payForm') return;
   e.preventDefault();
   await api(`/api/suppliers/${cur.id}/payments`, { method: 'POST', body: { amount: Number($('#payAmt').value), note: $('#payNote').value } });
-  toast('Đã ghi nhận trả tiền NCC'); open(cur.id);
+  toast('Đã ghi nhận trả tiền NCC'); open(cur.id, true);
 }));
 $('#list').onclick = e => { const id = e.target.closest('tr[data-id]')?.dataset.id; if (id) open(id); };
 let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(renderList, 60); };

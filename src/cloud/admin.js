@@ -48,6 +48,13 @@ const NEXT = {
 
 // Ngày theo giờ Việt Nam (UTC+7), dạng chữ YYYY-MM-DD để so sánh và hiển thị.
 const VN = 'Asia/Ho_Chi_Minh';
+const DAY_RE = /^\d{4}-\d\d-\d\d$/;
+const checkDay = (v, label) => {
+  const s = str(v, label, { max: 10 });
+  const d = new Date(s + 'T00:00:00Z');
+  if (!DAY_RE.test(s) || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s) throw new HttpError(400, `${label} không hợp lệ (dạng YYYY-MM-DD)`);
+  return s;
+};
 const vnDay = col => `to_char(${col} AT TIME ZONE '${VN}', 'YYYY-MM-DD')`;
 const vnToday = days => `to_char((now() AT TIME ZONE '${VN}') - interval '${days} days', 'YYYY-MM-DD')`;
 
@@ -247,10 +254,18 @@ export function createAdminApp(env = {}) {
   // ---------- khách hàng (công nợ, lịch sử mua) ----------
   app.get('/api/customers', need('admin', 'nhan_vien'), async (req, res) => {
     const q = norm(str(req.query.q, 'từ khóa', { max: 100 }));
-    const rows = await req.db.all(`SELECT u.id, u.username, u.full_name, u.phone, u.address, u.active, ${custDebt} AS debt, ${hasLogin} AS has_login,
-                              (SELECT COUNT(*) FROM orders WHERE customer_id = u.id AND status <> 'da_huy') AS orders,
-                              (SELECT MAX(created_at) FROM orders WHERE customer_id = u.id) AS last_order
-                              FROM users u WHERE u.role = 'khach' ORDER BY debt DESC, u.full_name`);
+    const rows = await req.db.all(`SELECT u.id, u.username, u.full_name, u.phone, u.address, u.active,
+                              COALESCE(o.debt, 0) AS debt, ${hasLogin} AS has_login,
+                              COALESCE(o.orders, 0) AS orders, o.last_order
+                              FROM users u
+                              LEFT JOIN (
+                                SELECT customer_id,
+                                  COALESCE(SUM(GREATEST(total - paid, 0)) FILTER (WHERE ${DEBT_ORDER}), 0) AS debt,
+                                  COUNT(*) FILTER (WHERE status <> 'da_huy') AS orders,
+                                  MAX(created_at) AS last_order
+                                FROM orders WHERE customer_id IS NOT NULL GROUP BY customer_id
+                              ) o ON o.customer_id = u.id
+                              WHERE u.role = 'khach' ORDER BY debt DESC, u.full_name`);
     res.json(q ? rows.filter(c => norm(`${c.full_name} ${c.phone} ${c.username}`).includes(q)) : rows);
   });
   // Khách tạo ở đây mặc định CHƯA có mật khẩu (password_hash '!'), chưa đăng nhập web đặt hàng được.
@@ -308,9 +323,13 @@ export function createAdminApp(env = {}) {
   // ---------- nhà cung cấp ----------
   app.get('/api/suppliers', need('admin', 'kho'), async (req, res) => {
     const q = norm(str(req.query.q, 'từ khóa', { max: 100 }));
-    const rows = await req.db.all(`SELECT s.*, ${supDebt} AS debt, (SELECT COUNT(*) FROM stock_ins WHERE supplier_id = s.id) AS purchases,
-                              (SELECT MAX(created_at) FROM stock_ins WHERE supplier_id = s.id) AS last_purchase
-                              FROM suppliers s ORDER BY s.active DESC, debt DESC, s.name`);
+    const rows = await req.db.all(`SELECT s.*, COALESCE(si.debt, 0) AS debt, COALESCE(si.purchases, 0) AS purchases, si.last_purchase
+                              FROM suppliers s
+                              LEFT JOIN (
+                                SELECT supplier_id, COALESCE(SUM(GREATEST(total - paid, 0)), 0) AS debt, COUNT(*) AS purchases, MAX(created_at) AS last_purchase
+                                FROM stock_ins WHERE supplier_id IS NOT NULL GROUP BY supplier_id
+                              ) si ON si.supplier_id = s.id
+                              ORDER BY s.active DESC, debt DESC, s.name`);
     res.json(q ? rows.filter(r => norm(`${r.name} ${r.phone}`).includes(q)) : rows);
   });
   app.post('/api/suppliers', need('admin', 'kho'), async (req, res) => {
@@ -386,7 +405,9 @@ export function createAdminApp(env = {}) {
 
   // ---------- phân loại sản phẩm ----------
   app.get('/api/categories', needAny, async (req, res) =>
-    res.json(await req.db.all('SELECT c.id, c.name, c.sort_order, (SELECT COUNT(*) FROM products p WHERE p.category_id = c.id) AS n FROM categories c ORDER BY c.sort_order, c.name')));
+    res.json(await req.db.all(`SELECT c.id, c.name, c.sort_order, COALESCE(p.n, 0) AS n
+      FROM categories c LEFT JOIN (SELECT category_id, COUNT(*) AS n FROM products WHERE category_id IS NOT NULL GROUP BY category_id) p ON p.category_id = c.id
+      ORDER BY c.sort_order, c.name`)));
   // Sắp xếp lại: 1 câu UPDATE unnest duy nhất thay vì N câu tuần tự.
   const reorder = table => async (req, res) => {
     const ids = req.body?.ids;
@@ -427,7 +448,7 @@ export function createAdminApp(env = {}) {
     const rows = await req.db.all(`SELECT ${prodColsP} FROM products p LEFT JOIN categories c ON c.id = p.category_id
                                    WHERE TRUE ${onlyActive} ${onlyLow} ${cat}
                                    ORDER BY c.id IS NULL, c.sort_order, c.name, p.sort_order, p.name`);
-    res.json((q ? rows.filter(p => norm(`${p.name} ${p.sku} ${p.barcode ?? ''}`).includes(q)) : rows).slice(0, 500));
+    res.json((q ? rows.filter(p => norm(`${p.name} ${p.sku} ${p.barcode ?? ''}`).includes(q)) : rows).slice(0, 5000));
   });
 
   // Tìm 1 sản phẩm theo mã quét: mã vạch, SKU, hoặc SKU lô in trên tem (SKU-YYMMDD).
@@ -497,19 +518,23 @@ export function createAdminApp(env = {}) {
       const id = await t.insert('INSERT INTO stock_ins (supplier, supplier_id, note, ship_fee, user_id) VALUES (?,?,?,?,?)',
         supplierName, supplierId, str(b.note, 'ghi chú', { max: 500 }), shipFee, req.user.id);
       let goods = 0;
-      const lots = [], itemPids = [], itemLots = [], itemQtys = [], itemCosts = [], mktPids = [], mktCosts = [];
+      const lots = [], itemPids = [], itemLots = [], itemQtys = [], itemCosts = [];
+      const mktMap = new Map();
+      for (const i of items) {
+        const prod = prodMap.get(i.product_id);
+        if (prod.market_price) mktMap.set(i.product_id, i.cost ?? prod.cost);
+      }
+      if (mktMap.size) {
+        await t.run('UPDATE products p SET cost = u.c FROM unnest(?::int[], ?::bigint[]) AS u(id, c) WHERE p.id = u.id', [...mktMap.keys()], [...mktMap.values()]);
+      }
       for (const i of items) {
         const prod = prodMap.get(i.product_id);
         const lot = await ensureLot(t, i.product_id, i.qty); // mỗi ngày nhập = 1 SKU lô riêng
         const cost = i.cost ?? prod.cost; // để trống = giá vốn hiện tại
-        if (prod.market_price) { mktPids.push(i.product_id); mktCosts.push(cost); }
         itemPids.push(i.product_id); itemLots.push(lot.id); itemQtys.push(i.qty); itemCosts.push(cost);
         goods += Math.round(cost * i.qty);
-        await moveStock(t, i.product_id, i.qty, 'nhap_kho', { stockInId: id, lotId: lot.id, userId: req.user.id, note: supplierName });
+        await moveStock(t, i.product_id, i.qty, 'nhap_kho', { stockInId: id, lotId: lot.id, userId: req.user.id, note: supplierName, unitCost: prod.market_price ? cost : null });
         lots.push({ product_id: i.product_id, lot_sku: lot.lot_sku, received_date: lot.received_date, qty: i.qty });
-      }
-      if (mktPids.length) {
-        await t.run('UPDATE products p SET cost = u.c FROM unnest(?::int[], ?::bigint[]) AS u(id, c) WHERE p.id = u.id', mktPids, mktCosts);
       }
       await t.run(`INSERT INTO stock_in_items (stock_in_id, product_id, lot_id, qty, cost)
         SELECT ?, u.pid, u.lid, u.q, u.c FROM unnest(?::int[], ?::int[], ?::double precision[], ?::bigint[]) AS u(pid, lid, q, c)`,
@@ -592,8 +617,8 @@ export function createAdminApp(env = {}) {
     const where = []; const args = [];
     if (req.query.product_id) { where.push('m.product_id = ?'); args.push(int(req.query.product_id, 'Sản phẩm', 1)); }
     if (req.query.reason) { where.push('m.reason = ?'); args.push(str(req.query.reason, 'loại', { max: 20 })); }
-    if (req.query.from) { where.push(`${vnDay('m.created_at')} >= ?`); args.push(str(req.query.from, 'từ ngày', { max: 10 })); }
-    if (req.query.to) { where.push(`${vnDay('m.created_at')} <= ?`); args.push(str(req.query.to, 'đến ngày', { max: 10 })); }
+    if (req.query.from) { where.push(`m.created_at >= (?::date::timestamp AT TIME ZONE '${VN}')`); args.push(checkDay(req.query.from, 'Từ ngày')); }
+    if (req.query.to) { where.push(`m.created_at < ((?::date + 1)::timestamp AT TIME ZONE '${VN}')`); args.push(checkDay(req.query.to, 'Đến ngày')); }
     res.json(await req.db.all(`SELECT m.id, m.delta, m.balance_after, m.reason, m.note, m.created_at, m.order_id, m.stock_in_id,
                                       p.name, p.sku, o.code AS order_code, u.full_name AS user_name, l.lot_sku
                                FROM stock_moves m JOIN products p ON p.id = m.product_id
@@ -751,23 +776,25 @@ export function createAdminApp(env = {}) {
     res.json(await getOrder(db, id));
   });
 
-  // ---------- dashboard (admin): gộp 15 → 9 câu SQL song song ----------
+  // ---------- dashboard (admin): 10 câu SQL song song SARGABLE + LEFT JOIN công nợ ----------
   app.get('/api/dashboard', adminOnly, async (req, res) => {
     const { db } = req, days = int(req.query.days ?? 30, 'Số ngày', 1, 3660);
     // Ngày tính theo giờ Việt Nam (UTC+7). Đơn online tính doanh thu vào ngày giao (updated_at của trạng thái da_giao).
+    const nowMs = Date.now(), vnDayStr = ms => new Date(ms + 7 * 3600e3).toISOString().slice(0, 10);
+    const rangeStart = `${vnDayStr(nowMs - (days - 1) * 86400e3)}T00:00:00+07:00`;
+    const todayStart = `${vnDayStr(nowMs)}T00:00:00+07:00`, tomorrowStart = `${vnDayStr(nowMs + 86400e3)}T00:00:00+07:00`;
     const doneAt = "CASE o.channel WHEN 'online' THEN o.updated_at ELSE o.created_at END";
     const doneDay = vnDay(`(${doneAt})`);
-    const inRange = `o.status IN ('hoan_thanh','da_giao') AND ${doneDay} > ${vnToday(days)}`;
-    const isToday = `${doneDay} = ${vnToday(0)}`;
-    const movesInRange = `${vnDay('m.created_at')} > ${vnToday(days)}`;
+    const inRange = `o.status IN ('hoan_thanh','da_giao') AND ((o.channel <> 'online' AND o.created_at >= ?::timestamptz) OR (o.channel = 'online' AND o.updated_at >= ?::timestamptz))`;
+    const isToday = `((o.channel <> 'online' AND o.created_at >= ?::timestamptz AND o.created_at < ?::timestamptz) OR (o.channel = 'online' AND o.updated_at >= ?::timestamptz AND o.updated_at < ?::timestamptz))`;
     const [allMoves, kpiRow, dailyCombined, q_stock_by_cat, q_top, q_online, q_low_stock, scalars, q_debtors, q_creditors] = await Promise.all([
       db.all(`SELECT reason, created_at, name, sku, unit, delta, theory, actual, value, note, user_name FROM (
         SELECT m.reason, m.created_at, p.name, p.sku, p.unit, m.delta, m.balance_after - m.delta AS theory,
                m.balance_after AS actual, m.delta * m.unit_cost AS value, m.note, u.full_name AS user_name,
                ROW_NUMBER() OVER (PARTITION BY m.reason ORDER BY m.id DESC) AS rn
         FROM stock_moves m JOIN products p ON p.id = m.product_id LEFT JOIN users u ON u.id = m.user_id
-        WHERE m.reason IN ('huy_hang','dieu_chinh') AND ${movesInRange}
-      ) x WHERE rn <= 100 ORDER BY reason, rn`),
+        WHERE m.reason IN ('huy_hang','dieu_chinh') AND m.created_at >= ?::timestamptz
+      ) x WHERE rn <= 100 ORDER BY reason, rn`, rangeStart),
       db.get(`SELECT
         COUNT(DISTINCT o.id) FILTER (WHERE ${isToday}) AS t_orders,
         COALESCE(SUM(round(i.price * i.qty)) FILTER (WHERE ${isToday}), 0) AS t_revenue,
@@ -777,24 +804,33 @@ export function createAdminApp(env = {}) {
         COALESCE(SUM(round(i.price * i.qty)), 0) AS r_revenue,
         COALESCE(SUM(round((i.price - i.cost) * i.qty)), 0) AS r_profit,
         COALESCE(SUM(i.qty), 0) AS r_items
-        FROM orders o JOIN order_items i ON i.order_id = o.id WHERE ${inRange}`),
+        FROM orders o JOIN order_items i ON i.order_id = o.id WHERE ${inRange}`,
+        todayStart, tomorrowStart, todayStart, tomorrowStart,
+        todayStart, tomorrowStart, todayStart, tomorrowStart,
+        todayStart, tomorrowStart, todayStart, tomorrowStart,
+        todayStart, tomorrowStart, todayStart, tomorrowStart,
+        rangeStart, rangeStart),
       db.all(`WITH ord AS (SELECT o.id, ${doneDay} AS day, o.channel, o.total FROM orders o WHERE ${inRange}),
         rev AS (SELECT day, SUM(CASE WHEN channel = 'quay' THEN total ELSE 0 END) AS quay, SUM(CASE WHEN channel = 'online' THEN total ELSE 0 END) AS online FROM ord GROUP BY day),
         prof AS (SELECT o.day, COALESCE(SUM(round((i.price - i.cost) * i.qty)), 0) AS profit FROM ord o JOIN order_items i ON i.order_id = o.id GROUP BY o.day)
-        SELECT r.day, r.quay, r.online, COALESCE(p.profit, 0) AS profit FROM rev r LEFT JOIN prof p ON p.day = r.day ORDER BY r.day`),
+        SELECT r.day, r.quay, r.online, COALESCE(p.profit, 0) AS profit FROM rev r LEFT JOIN prof p ON p.day = r.day ORDER BY r.day`, rangeStart, rangeStart),
       db.all(`SELECT COALESCE(c.name, 'Khác') AS name, COALESCE(SUM(p.stock * p.cost), 0) AS value, COUNT(*) AS n
               FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.active = 1 GROUP BY COALESCE(c.name, 'Khác') ORDER BY value DESC LIMIT 12`),
       db.all(`SELECT MAX(i.name) AS name, SUM(i.qty) AS qty, SUM(round(i.price * i.qty)) AS revenue
               FROM orders o JOIN order_items i ON i.order_id = o.id WHERE ${inRange}
-              GROUP BY i.product_id ORDER BY qty DESC LIMIT 5`),
+              GROUP BY i.product_id ORDER BY qty DESC LIMIT 5`, rangeStart, rangeStart),
       db.all("SELECT status, COUNT(*) AS n FROM orders WHERE channel = 'online' GROUP BY status"),
       db.all('SELECT id, sku, name, stock, low_stock, unit FROM products WHERE active = 1 AND stock <= low_stock ORDER BY stock, name LIMIT 20'),
       db.get(`SELECT
         COALESCE((SELECT SUM(stock * cost) FROM products WHERE active = 1), 0) AS stock_v,
         COALESCE((SELECT SUM(GREATEST(total - paid, 0)) FROM orders WHERE ${DEBT_ORDER}), 0) AS recv_v,
         COALESCE((SELECT SUM(GREATEST(total - paid, 0)) FROM stock_ins), 0) AS pay_v`),
-      db.all(`SELECT u.id, u.full_name AS name, u.phone, ${custDebt} AS debt FROM users u WHERE u.role = 'khach' AND ${custDebt} > 0 ORDER BY debt DESC LIMIT 10`),
-      db.all(`SELECT s.id, s.name, s.phone, ${supDebt} AS debt FROM suppliers s WHERE ${supDebt} > 0 ORDER BY debt DESC LIMIT 10`),
+      db.all(`SELECT u.id, u.full_name AS name, u.phone, d.debt
+              FROM users u JOIN (SELECT customer_id, SUM(GREATEST(total - paid, 0)) AS debt FROM orders WHERE customer_id IS NOT NULL AND ${DEBT_ORDER} GROUP BY customer_id HAVING SUM(GREATEST(total - paid, 0)) > 0) d ON d.customer_id = u.id
+              WHERE u.role = 'khach' ORDER BY d.debt DESC LIMIT 10`),
+      db.all(`SELECT s.id, s.name, s.phone, d.debt
+              FROM suppliers s JOIN (SELECT supplier_id, SUM(GREATEST(total - paid, 0)) AS debt FROM stock_ins WHERE supplier_id IS NOT NULL GROUP BY supplier_id HAVING SUM(GREATEST(total - paid, 0)) > 0) d ON d.supplier_id = s.id
+              ORDER BY d.debt DESC LIMIT 10`),
     ]);
     const stripReason = ({ reason, ...r }) => r;
     const writeOffs = allMoves.filter(m => m.reason === 'huy_hang').map(stripReason);

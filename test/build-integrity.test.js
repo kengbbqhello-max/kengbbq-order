@@ -25,6 +25,15 @@ for (const mode of ['shop', 'admin']) {
       assert.equal(existsSync(join(dist, 'vendor/zxing-wasm-reader.js')), false);
     }
 
+    for (const file of htmls) {
+      if (mode === 'admin' && file.endsWith('index.html')) continue;
+      const text = readFileSync(file, 'utf8');
+      const cssLinks = [...text.matchAll(/<link\s+rel="stylesheet"\s+href="(\/assets\/[^"]+\.css)">/g)];
+      assert.equal(cssLinks.length, 1, `mỗi HTML phải gộp còn đúng 1 CSS bundle (${file})`);
+      assert.match(text, /plus-jakarta-sans-vietnamese-wght-normal\.woff2/);
+      assert.match(text, /plus-jakarta-sans-latin-wght-normal\.woff2/);
+    }
+
     for (const file of [...htmls, ...assets]) {
       const text = readFileSync(file, 'utf8');
       for (const m of text.matchAll(/\/assets\/[A-Za-z0-9_.-]+/g)) {

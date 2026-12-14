@@ -4,6 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Đặt hàng · CHI NHÁNH ORDER</title>
 <link rel="icon" href="/logo.png">
+<link rel="preload" as="font" type="font/woff2" href="/fonts/plus-jakarta-sans-vietnamese-wght-normal.woff2" crossorigin><link rel="preload" as="font" type="font/woff2" href="/fonts/plus-jakarta-sans-latin-wght-normal.woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/shop.css">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/logo.png"><meta name="theme-color" content="#150f0b">
@@ -70,7 +71,7 @@
 <script type="module">
 import { $, api, vnd, esc, toast, safe, norm } from '/app.js';
 import { catImgUrl } from '/anh-pl.js';
-import { renderNav } from '/shell.js';
+import { renderNav, updateNavBadge } from '/shell.js';
 
 let [me, products] = await Promise.all([api('/api/shop/me'), api('/api/shop/products')]);
 const prodMap = new Map(products.map(p => [p.id, Object.assign(p, { _n: norm(p.name) })]));
@@ -90,8 +91,15 @@ const iconOf = name => ICONS.find(([re]) => re.test(norm(name)))?.[1] || '📦';
 
 const qtyTotal = () => Math.round([...cart.values()].reduce((a, b) => a + b, 0) * 1000) / 1000;
 const total = () => [...cart].reduce((s, [id, q]) => s + Math.round((prodMap.get(id)?.price || 0) * q), 0);
-const setQty = (id, q) => { q = Math.min(9999, numq(q)); // kg lẻ: tối đa 1 chữ số sau dấu phẩy
-  q ? cart.set(id, q) : cart.delete(id); render(); };
+const saveCart = () => { try { localStorage.setItem('cart', JSON.stringify([...cart])); } catch {} };
+const setQty = (id, q) => {
+  q = Math.min(9999, numq(q)); // kg lẻ: tối đa 1 chữ số sau dấu phẩy
+  q ? cart.set(id, q) : cart.delete(id);
+  saveCart();
+  updateCard(id);
+  renderCart();
+  updateNavBadge(qtyTotal());
+};
 
 // ---------- màn hình: shop (chọn hàng) · cart (giỏ hàng) · profile (tài khoản) ----------
 function show(view) {
@@ -104,10 +112,9 @@ addEventListener('hashchange', () => show(location.hash.slice(1) || 'shop'));
 const stepper = (p, q) => `<div class="step"><button type="button" data-d="-1" data-id="${p.id}" aria-label="Bớt ${esc(p.name)}">−</button>
   <input inputmode="decimal" data-q="${p.id}" value="${q || ''}" placeholder="0" aria-label="Số lượng ${esc(p.name)}">
   <button type="button" class="plus" data-d="1" data-id="${p.id}" aria-label="Thêm ${esc(p.name)}">+</button></div>`;
+const addBtnHtml = p => `<button type="button" class="primary add" data-d="1" data-id="${p.id}" aria-label="Thêm ${esc(p.name)} vào giỏ">+ Thêm vào giỏ</button>`;
 
-function render() {
-  const view = document.body.dataset.view;
-  renderNav(view);
+function renderHeader() {
   $('#hi').textContent = `Xin chào, ${me.full_name}`;
   $('#avatar').textContent = (me.full_name || '?').trim().split(/\s+/).pop()[0]?.toUpperCase() || '?';
   $('#pTitle').textContent = me.full_name;
@@ -115,15 +122,17 @@ function render() {
   $('#shipLine').innerHTML = `${ship}<button type="button" data-goto="profile">Đổi</button>`;
   $('#shipBox').innerHTML = hasProfile() ? `<div class="muted">Giao đến</div><b>${esc(me.full_name)}</b> · ${esc(me.phone)}<br>${esc(me.address)}
     <button type="button" class="sm" data-goto="profile" style="margin-top:8px">Sửa thông tin</button>` : '';
+}
 
-  // Phân loại: cột trái (máy tính lớn) và hàng biểu tượng (điện thoại / máy tính nhỏ)
+function renderCats() {
   $('#cats').hidden = groups.length < 2;
   $('#cats').innerHTML = ['', ...groups].map(g => `<button type="button" data-cat="${esc(g)}" class="${g === curCat ? 'on' : ''}" aria-pressed="${g === curCat}">
     <i aria-hidden="true">${g ? iconOf(g) : '🍽️'}</i><span>${g ? esc(g) : 'Tất cả'}</span></button>`).join('');
   $('#sideCats').innerHTML = ['', ...groups].map(g => `<button type="button" data-cat="${esc(g)}" class="${g === curCat ? 'on' : ''}" aria-pressed="${g === curCat}">
     <span aria-hidden="true">${g ? iconOf(g) : '🍽️'}</span>${g ? esc(g) : 'Tất cả sản phẩm'}<span class="n">${groupCounts.get(g) || 0}</span></button>`).join('');
+}
 
-  // Sản phẩm, chia nhóm theo phân loại
+function renderGrid() {
   const q = norm($('#q').value); // gõ không dấu vẫn tìm được
   const shown = products.filter(p => (!q || p._n.includes(q)) && (!curCat || catOf(p) === curCat));
   const byGroupMap = new Map();
@@ -131,12 +140,35 @@ function render() {
   const byGroup = groups.filter(g => byGroupMap.has(g)).map(g => [g, byGroupMap.get(g)]);
   $('#list').innerHTML = byGroup.map(([g, l]) => `<div class="sec-h"><h2>${iconOf(g)} ${esc(g)}</h2><span>${l.length} sản phẩm</span></div>
     <div class="grid">${l.map(p => { const n = cart.get(p.id) || 0;
-      return `<article class="pc ${n ? 'in' : ''}"><div class="art has-img" aria-hidden="true"><img loading="lazy" decoding="async" width="400" height="400" alt="" src="${catImgUrl(catOf(p))}">${n ? `<span class="tag">Đã chọn ${n}</span>` : ''}</div>
+      return `<article class="pc ${n ? 'in' : ''}" data-pid="${p.id}"><div class="art has-img" aria-hidden="true"><img loading="lazy" decoding="async" width="400" height="400" alt="" src="${catImgUrl(catOf(p))}">${n ? `<span class="tag">Đã chọn ${n}</span>` : ''}</div>
         <div class="nm">${esc(p.name)}</div><div class="pr"><b>${p.market_price ? '~' : ''}${vnd(p.price)}</b><span>/ ${esc(p.unit)}</span></div>${p.market_price ? '<div class="tg">Giá tham khảo · chốt theo thời giá khi kho xác nhận</div>' : ''}
-        ${n ? stepper(p, n) : `<button type="button" class="primary add" data-d="1" data-id="${p.id}" aria-label="Thêm ${esc(p.name)} vào giỏ">+ Thêm vào giỏ</button>`}</article>`; }).join('')}</div>`).join('')
+        <div class="pc-act">${n ? stepper(p, n) : addBtnHtml(p)}</div></article>`; }).join('')}</div>`).join('')
     || `<div class="card empty">${q ? 'Không tìm thấy sản phẩm phù hợp' : 'Chưa có sản phẩm'}</div>`;
+}
 
-  // Giỏ hàng
+function updateCard(id) {
+  const card = document.querySelector(`#list article.pc[data-pid="${id}"]`);
+  const p = prodMap.get(id);
+  if (!card || !p) return;
+  const n = cart.get(id) || 0;
+  card.classList.toggle('in', !!n);
+  const art = card.querySelector('.art');
+  if (art) {
+    let tag = art.querySelector('.tag');
+    if (n) {
+      if (!tag) { tag = document.createElement('span'); tag.className = 'tag'; art.append(tag); }
+      tag.textContent = `Đã chọn ${n}`;
+    } else if (tag) tag.remove();
+  }
+  const act = card.querySelector('.pc-act');
+  if (act) {
+    const inp = act.querySelector('input[data-q]');
+    if (n && inp) inp.value = n;
+    else act.innerHTML = n ? stepper(p, n) : addBtnHtml(p);
+  }
+}
+
+function renderCart() {
   const n = qtyTotal();
   $('#cartN').textContent = qtyf(n); $('#cartN').hidden = !n;
   $('#cartItems').innerHTML = [...cart].map(([id, qty]) => { const p = prodMap.get(id);
@@ -149,7 +181,15 @@ function render() {
   $('#submit').textContent = `Đặt hàng · ${vnd(total())}`;
   $('#bar').classList.toggle('has', !!n);
   $('#next').innerHTML = `<span>🛒 Xem giỏ hàng · ${n} sản phẩm</span><b>${vnd(total())}</b>`;
-  localStorage.setItem('cart', JSON.stringify([...cart]));
+}
+
+function render() {
+  saveCart();
+  renderNav(document.body.dataset.view);
+  renderHeader();
+  renderCats();
+  renderGrid();
+  renderCart();
 }
 
 // ---------- thao tác ----------
@@ -157,7 +197,7 @@ document.addEventListener('click', e => {
   const t = e.target.closest('[data-goto],[data-cat],button[data-id]'); if (!t) return;
   if (t.dataset.goto) return (location.hash = t.dataset.goto);
   if (t.dataset.cat !== undefined) {
-    curCat = t.dataset.cat; render();
+    curCat = t.dataset.cat; renderCats(); renderGrid();
     if (innerWidth <= 900) $('#cats').scrollIntoView({ block: 'nearest' });
     return;
   }
@@ -167,7 +207,7 @@ document.addEventListener('click', e => {
 });
 // gõ số lượng trực tiếp (đặt sỉ), không giới hạn theo tồn kho
 document.addEventListener('change', e => { const id = Number(e.target.dataset.q); if (id) setQty(id, e.target.value); });
-let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(() => { if (document.body.dataset.view !== 'shop') location.hash = 'shop'; render(); }, 150); };
+let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(() => { if (document.body.dataset.view !== 'shop') location.hash = 'shop'; else renderGrid(); }, 150); };
 $('#next').onclick = () => (location.hash = 'cart');
 
 $('#profile').onsubmit = safe(async e => {

@@ -4,6 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bán tại quầy · TỔNG KHO</title>
 <link rel="icon" href="/logo.png"><!--pwa--><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Kho Tổng"><!--/pwa-->
+<link rel="preload" as="font" type="font/woff2" href="/fonts/plus-jakarta-sans-vietnamese-wght-normal.woff2" crossorigin><link rel="preload" as="font" type="font/woff2" href="/fonts/plus-jakarta-sans-latin-wght-normal.woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <style>
   #scan { font-size: 1.2rem; padding: 12px; }
@@ -109,7 +110,7 @@ productSearch($('#scan'), add);
 addProductScan($('#scan'), add); // camera giữ mở, quét liên tục
 $('#cart').onchange = e => {
   const pid = Number(e.target.dataset.price);
-  if (pid) { cart.get(pid).price = Math.max(0, Math.floor(Number(e.target.value.replace(/D/g, '')) || 0)); return render(); }
+  if (pid) { cart.get(pid).price = Math.max(0, Math.floor(Number(e.target.value.replace(/\D/g, '')) || 0)); return render(); }
   const id = Number(e.target.dataset.id); if (!id) return;
   const item = cart.get(id); const q = numq(e.target.value);
   if (q <= 0) cart.delete(id); else if (q > item.p.stock) { toast(`Chỉ còn ${qtyf(item.p.stock)}`, true); } else item.qty = q;

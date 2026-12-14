@@ -68,21 +68,25 @@ export function readCache(db) {
   return { all: memo('all'), get: memo('get'), run: write('run'), insert: write('insert'), tx: write('tx') };
 }
 
-export async function edgeCacheJson(request, waitUntil, key, ttlSec, compute, { bypass = false } = {}) {
+export async function edgeCacheJson(request, waitUntil, key, ttlSec, compute, { bypass = false, shouldCache = null } = {}) {
   const cache = globalThis.caches?.default;
-  if (!cache || !request || bypass) return await compute();
+  if (!cache || !request) return await compute();
   const origin = new URL(request.url).origin;
   const cacheReq = new Request(`${origin}/__edge_cache/${encodeURIComponent(key)}`, { method: 'GET' });
-  try {
-    const hit = await cache.match(cacheReq);
-    if (hit) return (await hit.json()).d;
-  } catch {}
+  if (!bypass) {
+    try {
+      const hit = await cache.match(cacheReq);
+      if (hit) return (await hit.json()).d;
+    } catch {}
+  }
   const data = await compute();
-  const res = new Response(JSON.stringify({ t: Date.now(), d: data }), {
-    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': `public, max-age=${ttlSec}` },
-  });
-  const p = cache.put(cacheReq, res).catch(() => {});
-  if (waitUntil) waitUntil(p);
+  if (data !== undefined && data !== null && (!shouldCache || shouldCache(data))) {
+    const res = new Response(JSON.stringify({ t: Date.now(), d: data }), {
+      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': `public, max-age=${ttlSec}` },
+    });
+    const p = cache.put(cacheReq, res).catch(() => {});
+    if (waitUntil) waitUntil(p);
+  }
   return data;
 }
 

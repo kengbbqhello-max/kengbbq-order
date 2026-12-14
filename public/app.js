@@ -150,7 +150,7 @@ export async function initPage() {
   side.innerHTML = `${brandHtml}
     <nav aria-label="Menu chính">${items.map(link).join('')}</nav>
     <a class="alert" id="stockAlert" href="/san-pham?low=1" hidden></a>
-    <div class="me"><span class="av" aria-hidden="true">${esc(initials(user.full_name))}</span><div><b>${esc(user.full_name)}</b>${ROLE[user.role]}</div>
+    <div class="me"><span class="av" aria-hidden="true">${esc(initials(user.full_name))}</span><div><b>${esc(user.full_name)}</b><small style="display:block;opacity:.8">${ROLE[user.role]}</small></div>
       <div class="btns"><button class="sm" data-pw>Đổi mật khẩu</button><button class="sm" data-logout>Đăng xuất</button></div></div>`;
 
   const top = document.createElement('header');
@@ -210,8 +210,11 @@ export async function findProduct(products, value) {
   if (!v) return null;
   const exact = products.find(p => `${p.sku} — ${p.name}` === v || p.sku.toLowerCase() === lc || p.barcode === v);
   if (exact) return exact;
-  try { return await api('/api/products/lookup/' + encodeURIComponent(v)); } catch {} // giữ thông tin lô khi quét tem lô
   const hits = matchProducts(products, v);
+  const isLot = /-\d{6}$/.test(v);
+  if (isLot || (!hits.length && !/\s/.test(v))) {
+    try { return await api('/api/products/lookup/' + encodeURIComponent(v)); } catch {}
+  }
   const byName = hits.find(p => norm(p.name) === norm(v));
   if (byName || hits.length === 1) return byName || hits[0];
   if (hits.length) return null; // nhiều sản phẩm khớp: để người dùng chọn

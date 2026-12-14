@@ -49,7 +49,8 @@ export async function makeReq(request, db, waitUntil = null) {
   let body;
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     const text = await request.text();
-    if (text.length > 100_000) throw new HttpError(413, 'Dữ liệu gửi lên quá lớn');
+    const maxLen = url.pathname === '/api/products/import' ? 2_000_000 : 100_000;
+    if (text.length > maxLen) throw new HttpError(413, 'Dữ liệu gửi lên quá lớn');
     if (text) { try { body = JSON.parse(text); } catch { throw new HttpError(400, 'Dữ liệu gửi lên không hợp lệ'); } }
   }
   return {

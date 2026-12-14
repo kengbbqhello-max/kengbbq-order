@@ -4,6 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tồn kho tổng · TỔNG KHO</title>
 <link rel="icon" href="/logo.png"><!--pwa--><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/apple-touch-icon.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Kho Tổng"><!--/pwa-->
+<link rel="preload" as="font" type="font/woff2" href="/fonts/plus-jakarta-sans-vietnamese-wght-normal.woff2" crossorigin><link rel="preload" as="font" type="font/woff2" href="/fonts/plus-jakarta-sans-latin-wght-normal.woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <style>
   .rp { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .95rem; }
@@ -104,11 +105,8 @@ function filterLocal() {
   if (!rawData) return;
   const catVal = $('#cat').value, q = norm($('#q').value);
   const rows = rawData.rows.filter(r => {
-    if (catVal === '0' && r.phan_loai_id != null && r.phan_loai) return false;
-    if (catVal && catVal !== '0' && String(r.phan_loai_id ?? '') !== catVal) {
-      const opt = $('#cat').selectedOptions[0]?.textContent;
-      if (r.phan_loai !== opt) return false;
-    }
+    if (catVal === '0' && (r.phan_loai_id != null || r.phan_loai)) return false;
+    if (catVal && catVal !== '0' && String(r.phan_loai_id ?? '') !== catVal) return false;
     if (q && !r._s.includes(q)) return false;
     return true;
   });

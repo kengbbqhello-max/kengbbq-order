@@ -8,7 +8,7 @@ const LABELS = { name: 'Tên', unit: 'Đơn vị', category: 'Phân loại', pri
 const blank = v => v === undefined || v === null || String(v).trim() === '';
 const money = v => (typeof v === 'number' ? v : String(v).replace(/[\s.,₫đ]/gi, '')); // "1.250.000 đ" → 1250000
 // Số lượng (kg lẻ): nhận 12.5 hoặc 12,5 hoặc "1.250,5" (dấu chấm ngăn nghìn, dấu phẩy thập phân kiểu Việt Nam).
-const qtyVal = v => { if (typeof v === 'number') return v; const s = String(v).replace(/s/g, ''); return s.includes(',') ? s.replace(/./g, '').replace(',', '.') : s; };
+const qtyVal = v => { if (typeof v === 'number') return v; const s = String(v).replace(/\s/g, ''); return s.includes(',') ? s.replace(/\./g, '').replace(',', '.') : s; };
 const yesNo = v => { const s = String(v).trim().toLowerCase(); if (['1', 'x', 'có', 'co', 'yes', 'y', 'true', 'đang bán', 'dang ban'].includes(s)) return 1; if (['0', 'không', 'khong', 'no', 'n', 'false', 'ngừng', 'ngung', 'ngừng bán', 'ngung ban'].includes(s)) return 0; throw new HttpError(400, `"Đang bán" chỉ nhận Có / Không (đang là "${v}")`); };
 
 export function registerProductImportRoutes(app, need, productInput) {

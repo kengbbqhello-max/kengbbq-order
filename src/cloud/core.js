@@ -4,17 +4,18 @@ import { HttpError, int, dec, r3, str, vnDate, HASH_SQL, isBcrypt, rateLimit } f
 // ---------- kho ----------
 // Lấy hoặc tạo lô nhập của sản phẩm cho ngày hôm nay, cộng dồn số lượng nhập. SKU lô = SKU-YYMMDD.
 export async function ensureLot(db, productId, qty, date = vnDate()) {
-  const p = await db.get('SELECT sku FROM products WHERE id = ?', productId);
-  if (!p) throw new HttpError(400, 'Sản phẩm không tồn tại');
-  const lotSku = `${p.sku}-${date.slice(2).replaceAll('-', '')}`;
-  await db.run(`INSERT INTO product_lots (product_id, lot_sku, received_date, qty_received, qty_left) VALUES (?,?,?,?,?)
-                ON CONFLICT (product_id, received_date) DO UPDATE SET qty_received = product_lots.qty_received + excluded.qty_received,
-                                                                      qty_left = product_lots.qty_left + excluded.qty_left`, productId, lotSku, date, qty, qty);
-  return db.get('SELECT * FROM product_lots WHERE product_id = ? AND received_date = ?', productId, date);
+  const lot = await db.get(`INSERT INTO product_lots (product_id, lot_sku, received_date, qty_received, qty_left)
+    SELECT id, sku || '-' || ?, ?, ?, ? FROM products WHERE id = ?
+    ON CONFLICT (product_id, received_date) DO UPDATE
+      SET qty_received = product_lots.qty_received + excluded.qty_received,
+          qty_left = product_lots.qty_left + excluded.qty_left
+    RETURNING *`, date.slice(2).replaceAll('-', ''), date, qty, qty, productId);
+  if (!lot) throw new HttpError(400, 'Sản phẩm không tồn tại');
+  return lot;
 }
 
 // Đổi tồn kho 1 sản phẩm và ghi lịch sử. Phải gọi bên trong db.tx(). FOR UPDATE: 2 người cùng bán 1 mặt hàng thì xếp hàng lần lượt.
-export async function moveStock(db, productId, delta, reason, { orderId = null, stockInId = null, lotId = null, note = '', userId = null } = {}) {
+export async function moveStock(db, productId, delta, reason, { orderId = null, stockInId = null, lotId = null, note = '', userId = null, unitCost = null } = {}) {
   const p = await db.get('SELECT stock, name, cost FROM products WHERE id = ? FOR UPDATE', productId);
   if (!p) throw new HttpError(400, 'Sản phẩm không tồn tại');
   const balance = r3(p.stock + delta);
@@ -22,7 +23,7 @@ export async function moveStock(db, productId, delta, reason, { orderId = null, 
   if (delta < 0) lotId = (await takeFromLots(db, productId, p.stock, -delta, lotId)) ?? lotId;
   await db.run('UPDATE products SET stock = ?, updated_at = now() WHERE id = ?', balance, productId);
   await db.run(`INSERT INTO stock_moves (product_id, delta, balance_after, reason, order_id, stock_in_id, lot_id, unit_cost, note, user_id)
-                VALUES (?,?,?,?,?,?,?,?,?,?)`, productId, delta, balance, reason, orderId, stockInId, lotId, p.cost, note, userId);
+                VALUES (?,?,?,?,?,?,?,?,?,?)`, productId, delta, balance, reason, orderId, stockInId, lotId, unitCost ?? p.cost, note, userId);
   return balance;
 }
 
@@ -105,10 +106,11 @@ export function setupAuth(app, { cookie, roles, rememberDays, home, wrongAppMess
   app.use(async req => {
     const sid = cookieRe.exec(req.headers.cookie || '')?.[1];
     if (!sid) return;
+    req.sid = sid;
+    if (['/api/auth/login', '/api/auth/logout', '/sso'].includes(req.path) || req.path.startsWith('/api/public/') || req.path.startsWith('/internal/')) return;
     const u = await req.db.get(`SELECT u.id, u.username, u.full_name, u.role FROM sessions s JOIN users u ON u.id = s.user_id
                                 WHERE s.token = ? AND s.expires_at > now() AND u.active = 1`, sid);
     if (u && roles.includes(u.role)) req.user = u;
-    req.sid = sid;
   });
 
   const need = (...allowed) => req => {

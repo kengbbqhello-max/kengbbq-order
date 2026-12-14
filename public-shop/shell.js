@@ -27,6 +27,18 @@ export function renderNav(active) {
     <span class="ic">${gi(ic)}${key === 'cart' ? badge : ''}</span><span class="lbl">${label}</span></a>`).join('');
 }
 
+export function updateNavBadge(n = cartCount()) {
+  const txt = n > 999 ? '999+' : fmtN(n);
+  for (const host of [$('#sbar .cart-link'), $('#tabbar a[href="/#cart"] .ic')]) {
+    if (!host) continue;
+    let b = host.querySelector('.count');
+    if (n) {
+      if (!b) { b = document.createElement('span'); b.className = 'count'; host.append(b); }
+      b.textContent = txt;
+    } else if (b) b.remove();
+  }
+}
+
 export async function logout() {
   await api('/api/auth/logout', { method: 'POST' });
   location.href = '/dang-nhap';

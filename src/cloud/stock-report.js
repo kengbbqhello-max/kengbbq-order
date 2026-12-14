@@ -37,7 +37,7 @@ export function stockReportQuery({ from, to }) {
       COALESCE(-SUM(m.delta) FILTER (WHERE ${inP} AND (m.reason = 'ban_quay' OR (m.reason = 'sua_don_xuat' AND m.delta < 0 AND o.channel = 'quay'))), 0) AS ban_quay, COALESCE(-SUM(m.delta) FILTER (WHERE ${inP} AND (m.reason = 'don_online' OR (m.reason = 'sua_don_xuat' AND m.delta < 0 AND o.channel = 'online'))), 0) AS don_online,
       COALESCE(-SUM(m.delta) FILTER (WHERE ${inP} AND m.reason = 'huy_hang'), 0) AS huy_hang, COALESCE(-SUM(m.delta) FILTER (WHERE ${inP} AND (m.reason = 'tra_ncc' OR (m.reason = 'sua_don_nhap' AND m.delta < 0))), 0) AS tra_ncc,
       COALESCE(-SUM(m.delta) FILTER (WHERE ${inP} AND m.reason = 'dieu_chinh' AND m.delta < 0), 0) AS kiem_kho_giam FROM stock_moves m LEFT JOIN orders o ON o.id = m.order_id GROUP BY m.product_id)
-    SELECT * FROM (SELECT p.id AS san_pham_id, p.sku, p.name AS ten, p.unit AS don_vi, c.name AS phan_loai, c.sort_order AS c_ord, p.sort_order AS p_ord, p.active AS dang_ban,
+    SELECT * FROM (SELECT p.id AS san_pham_id, p.sku, p.name AS ten, p.unit AS don_vi, p.category_id AS phan_loai_id, c.name AS phan_loai, c.sort_order AS c_ord, p.sort_order AS p_ord, p.active AS dang_ban,
       '${from}'::text AS tu_ngay, '${to}'::text AS den_ngay, COALESCE(v.nhap, 0)::numeric AS nhap, COALESCE(v.xuat, 0)::numeric AS xuat,
       (p.stock - COALESCE(v.sau, 0) - COALESCE(v.nhap, 0) + COALESCE(v.xuat, 0))::numeric AS ton_dau, round(COALESCE(a.a_dau, p.cost))::bigint AS don_gia_ton_dau,
       round((p.stock - COALESCE(v.sau, 0) - COALESCE(v.nhap, 0) + COALESCE(v.xuat, 0)) * COALESCE(a.a_dau, p.cost))::bigint AS gia_tri_ton_dau,
@@ -57,8 +57,8 @@ export function registerStockReportRoutes(app, need) {
   app.get('/api/stock/report', guard, async (req, res) => {
     const r = stockRange(req.query), q = stockReportQuery(r);
     const where = [], extra = [];
-    if (req.query.category === '0') where.push('r.phan_loai IS NULL');
-    else if (req.query.category) { where.push('r.phan_loai = (SELECT name FROM categories WHERE id = ?)'); extra.push(int(req.query.category, 'Phân loại', 1)); }
+    if (req.query.category === '0') where.push('r.phan_loai_id IS NULL');
+    else if (req.query.category) { where.push('r.phan_loai_id = ?'); extra.push(int(req.query.category, 'Phân loại', 1)); }
     if (req.query.q) { const s = `%${String(req.query.q).slice(0, 100)}%`; where.push('(r.ten ILIKE ? OR r.sku ILIKE ?)'); extra.push(s, s); }
     const rows = await req.db.all(`SELECT r.* FROM (${q.text}) r ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY ${ORDER}`, ...q.args, ...extra);
     const totals = Object.fromEntries(SUM_KEYS.map(k => [k, rows.reduce((s, x) => s + Number(x[k] ?? 0), 0)]));
