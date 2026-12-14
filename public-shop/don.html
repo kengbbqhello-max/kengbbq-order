@@ -69,7 +69,7 @@ async function loadList() {
 $('#olist').onclick = e => { const el = e.target.closest('[data-id]'); if (el) { const id = el.dataset.id; history.replaceState(null, '', '?id=' + id); document.querySelectorAll('#olist .oc').forEach(x => x.classList.toggle('on', x.dataset.id === id)); showOrder(id); scrollTo(0, 0); } };
 $('#olist').onkeydown = e => { if (e.key === 'Enter') e.target.click(); };
 const id = new URLSearchParams(location.search).get('id');
-const refresh = () => { loadList(); if (new URLSearchParams(location.search).get('id')) showOrder(new URLSearchParams(location.search).get('id')).catch(e => { $('#box').hidden = false; $('#box').textContent = e.message; }); };
+const refresh = () => { loadList().catch(() => {}); if (new URLSearchParams(location.search).get('id')) showOrder(new URLSearchParams(location.search).get('id')).catch(e => { $('#box').hidden = false; $('#box').textContent = e.message; }); };
 refresh(); setInterval(() => { if (!document.hidden) refresh(); }, 30000);
 </script>
 </body>
