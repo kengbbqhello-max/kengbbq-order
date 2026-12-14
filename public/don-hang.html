@@ -65,7 +65,6 @@
 <div id="bill"></div>
 <script type="module">
 import { $, api, vnd, esc, time, badge, toast, safe, initPage, BRAND, payBadge, enableBulkDelete, lookupFast, editHistory } from '/app.js';
-import { scan } from '/scanner.js';
 const me = await initPage();
 const ACTIONS = {
   da_xac_nhan: [['dang_giao', 'Bắt đầu giao', 'primary'], ['da_giao', 'Đã giao', ''], ['da_huy', 'Hủy đơn (hoàn kho)', 'danger']],
@@ -141,6 +140,7 @@ function bindPick(o) {
   refresh();
   $('#pickList').onchange = e => { const pid = Number(e.target.dataset.pk); if (!pid) return; const i = o.items.find(x => x.product_id === pid); got[pid] = e.target.checked ? pickNeed(o, i) : 0; save(); refresh(); };
   $('#pickBtn').onclick = safe(async () => {
+    const { scan } = await import('/scanner.js');
     await scan({ continuous: true, onCode: async code => {
       const p = await lookupFast(code);
       if (!p) return { ok: false, text: `Không có sản phẩm mã ${code}` };
@@ -284,7 +284,7 @@ $('#diffs').onclick = safe(async e => {
   await api('/api/order-diffs/' + (ok || no) + '/decide', { method: 'POST', body: { approve: !!ok, reason } });
   toast(ok ? 'Đã duyệt, đơn đã tính lại' : 'Đã từ chối'); await loadDiffs(); load();
 });
-load(); loadDiffs(); setInterval(() => { if (!$('#dlg').open) { load(); loadDiffs(); } }, 20000);
+load(); loadDiffs(); setInterval(() => { if (!document.hidden && !$('#dlg').open) { load(); loadDiffs(); } }, 20000);
 
 enableBulkDelete({ tbody: '#list', idOf: tr => tr.dataset.id, nameOf: tr => tr.cells[1]?.innerText, endpoint: '/api/orders/delete', noun: 'đơn hàng', me, onDone: load,
   hint: 'Đơn đã bán / đã giao sẽ được HOÀN LẠI tồn kho, và bị bỏ khỏi doanh thu, công nợ, thanh toán.' });

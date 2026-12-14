@@ -210,7 +210,7 @@ export function registerExportRoutes(app, need) {
     const q = d.sql(r);
     const rows = await req.db.all(`SELECT * FROM (${q.text}) q ORDER BY ${d.order} LIMIT ? OFFSET ?`, ...q.args, limit, offset);
     const out = { key: d.key, offset, rows, next: rows.length === limit ? offset + limit : null };
-    if (offset === 0) out.total = (await req.db.get(`SELECT COUNT(*) AS n FROM (${q.text}) q`, ...q.args)).n;
+    if (offset === 0) out.total = rows.length < limit ? rows.length : (await req.db.get(`SELECT COUNT(*) AS n FROM (${q.text}) q`, ...q.args)).n;
     res.json(out);
   });
 }

@@ -59,7 +59,7 @@ export function createShopApp(env = {}) {
   // Trang cần đăng nhập. Trả địa chỉ cần chuyển tới, hoặc null = phục vụ file tĩnh.
   const gate = req => {
     const p = req.path.replace(/\.html$/, '');
-    if (['/', '/index', '/don'].includes(p)) return req.user ? null : '/dang-nhap.html';
+    if (['/', '/index', '/don'].includes(p)) return req.user ? null : '/dang-nhap';
     if (p === '/dang-nhap') return req.user ? '/' : null;
     return null;
   };

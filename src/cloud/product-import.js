@@ -16,68 +16,82 @@ export function registerProductImportRoutes(app, need, productInput) {
     const rows = req.body?.rows, apply = req.body?.apply === true;
     if (!Array.isArray(rows) || !rows.length) throw new HttpError(400, 'File không có dòng sản phẩm nào');
     if (rows.length > MAX_ROWS) throw new HttpError(400, `Mỗi lần nhập tối đa ${MAX_ROWS} dòng (file có ${rows.length}). Hãy chia nhỏ file.`);
-    const out = [], seen = new Set(), ROLLBACK = Symbol('rollback');
-    try {
-      await req.db.tx(async t => {
-        const cats = new Map((await t.all('SELECT id, name FROM categories')).map(c => [c.name.toLowerCase(), c.id]));
-        for (const [i, r] of rows.entries()) {
-          const line = { row: r._row ?? i + 2, sku: '', action: 'loi', changes: [], error: '' };
-          out.push(line);
-          try {
-            line.sku = str(r.sku, 'Mã (SKU)', { required: true, max: 64 });
-            if (seen.has(line.sku.toLowerCase())) throw new HttpError(400, `Mã "${line.sku}" xuất hiện nhiều lần trong file`);
-            seen.add(line.sku.toLowerCase());
-            const old = await t.get('SELECT * FROM products WHERE sku = ? FOR UPDATE', line.sku);
-            const b = { sku: line.sku };
-            for (const k of ['name', 'unit', 'barcode']) if (!blank(r[k])) b[k] = String(r[k]).trim();
-            for (const k of ['price', 'cost']) if (!blank(r[k])) b[k] = money(r[k]);
-            if (!blank(r.low_stock)) b.low_stock = qtyVal(r.low_stock);
-            if (!blank(r.active)) b.active = yesNo(r.active);
-            let newCat = null;
-            if (!blank(r.category)) {
-              const nm = String(r.category).trim().slice(0, 100);
-              const id = cats.get(nm.toLowerCase());
-              if (id) b.category_id = id; else newCat = nm;
-            }
-            if (!old) { b.low_stock ??= 0; b.price ??= undefined; }
-            if (newCat) b.category_id = null; // chỉ tạo phân loại mới khi áp dụng
-            const p = await productInput(t, b, old ?? {});
-            let target = null;
-            if (!blank(r.stock)) target = dec(qtyVal(r.stock), 'Tồn kho', 0, 1e9);
-            if (!old) {
-              line.action = 'them'; line.changes = ['Thêm sản phẩm mới'];
-              if (newCat) line.changes.push(`Tạo phân loại "${newCat}"`);
-              if (target) line.changes.push(`Tồn kho ${target}`);
-              if (apply) {
-                if (newCat) { p.category_id = cats.get(newCat.toLowerCase()) ?? (await t.insert('INSERT INTO categories (name) VALUES (?)', newCat)); cats.set(newCat.toLowerCase(), p.category_id); }
-                const id = await t.insert('INSERT INTO products (sku, barcode, name, unit, price, cost, low_stock, active, category_id, market_price) VALUES (?,?,?,?,?,?,?,?,?,?)',
-                  p.sku, p.barcode, p.name, p.unit, p.price, p.cost, p.low_stock, p.active, p.category_id, p.market_price);
-                if (target) await moveStock(t, id, target, 'dieu_chinh', { note: 'Nhập từ file: tồn ban đầu', userId: req.user.id });
-              }
-            } else {
-              for (const k of Object.keys(LABELS)) {
-                if (k === 'stock' || k === 'category') continue;
-                if (b[k] !== undefined && String(p[k]) !== String(old[k] ?? '')) line.changes.push(`${LABELS[k]}: ${old[k] ?? '—'} → ${p[k]}`);
-              }
-              if (newCat) line.changes.push(`Phân loại → "${newCat}" (tạo mới)`);
-              else if (b.category_id !== undefined && p.category_id !== old.category_id) line.changes.push('Phân loại: đổi');
-              if (target !== null && target !== old.stock) line.changes.push(`Tồn kho: ${old.stock} → ${target}`);
-              line.action = line.changes.length ? 'sua' : 'khong_doi';
-              if (apply && line.changes.length) {
-                if (newCat) { p.category_id = cats.get(newCat.toLowerCase()) ?? (await t.insert('INSERT INTO categories (name) VALUES (?)', newCat)); cats.set(newCat.toLowerCase(), p.category_id); }
-                await t.run('UPDATE products SET barcode=?, name=?, unit=?, price=?, cost=?, low_stock=?, active=?, category_id=?, market_price=?, updated_at=now() WHERE id=?',
-                  p.barcode, p.name, p.unit, p.price, p.cost, p.low_stock, p.active, p.category_id, p.market_price, old.id);
-                if (target !== null && target !== old.stock) await moveStock(t, old.id, r3(target - old.stock), 'dieu_chinh', { note: 'Cập nhật từ file Excel / Google Sheet', userId: req.user.id });
-              }
-            }
-          } catch (e) {
-            if (!(e instanceof HttpError)) throw e;
-            line.action = 'loi'; line.error = e.message; line.changes = [];
+    const out = [], seen = new Set();
+    const processRows = async t => {
+      // Nạp trước 3 bảng: preview không mở transaction/FOR UPDATE lock, apply giảm từ ~2500 → ~3 truy vấn đọc.
+      const [catList, prodList, lotList] = await Promise.all([
+        t.all('SELECT id, name FROM categories'),
+        t.all('SELECT * FROM products'),
+        t.all('SELECT lot_sku FROM product_lots'),
+      ]);
+      const cats = new Map(catList.map(c => [c.name.toLowerCase(), c.id]));
+      const prodBySku = new Map(prodList.map(p => [p.sku, p]));
+      const ctx = { catIds: new Set(catList.map(c => c.id)), prodKeys: new Map(), lotSkus: new Set(lotList.map(l => l.lot_sku)) };
+      for (const p of prodList) { ctx.prodKeys.set(p.sku, p.id); if (p.barcode) ctx.prodKeys.set(p.barcode, p.id); }
+      for (const [i, r] of rows.entries()) {
+        const line = { row: r._row ?? i + 2, sku: '', action: 'loi', changes: [], error: '' };
+        out.push(line);
+        try {
+          line.sku = str(r.sku, 'Mã (SKU)', { required: true, max: 64 });
+          if (seen.has(line.sku.toLowerCase())) throw new HttpError(400, `Mã "${line.sku}" xuất hiện nhiều lần trong file`);
+          seen.add(line.sku.toLowerCase());
+          const old = prodBySku.get(line.sku) || null;
+          const b = { sku: line.sku };
+          for (const k of ['name', 'unit', 'barcode']) if (!blank(r[k])) b[k] = String(r[k]).trim();
+          for (const k of ['price', 'cost']) if (!blank(r[k])) b[k] = money(r[k]);
+          if (!blank(r.low_stock)) b.low_stock = qtyVal(r.low_stock);
+          if (!blank(r.active)) b.active = yesNo(r.active);
+          let newCat = null;
+          if (!blank(r.category)) {
+            const nm = String(r.category).trim().slice(0, 100);
+            const id = cats.get(nm.toLowerCase());
+            if (id) b.category_id = id; else newCat = nm;
           }
+          if (!old) { b.low_stock ??= 0; b.price ??= undefined; }
+          if (newCat) b.category_id = null; // chỉ tạo phân loại mới khi áp dụng
+          const p = await productInput(t, b, old ?? {}, ctx);
+          let target = null;
+          if (!blank(r.stock)) target = dec(qtyVal(r.stock), 'Tồn kho', 0, 1e9);
+          if (!old) {
+            line.action = 'them'; line.changes = ['Thêm sản phẩm mới'];
+            if (newCat) line.changes.push(`Tạo phân loại "${newCat}"`);
+            if (target) line.changes.push(`Tồn kho ${target}`);
+            if (apply) {
+              if (newCat) { p.category_id = cats.get(newCat.toLowerCase()) ?? (await t.insert('INSERT INTO categories (name) VALUES (?)', newCat)); cats.set(newCat.toLowerCase(), p.category_id); ctx.catIds.add(p.category_id); }
+              const id = await t.insert('INSERT INTO products (sku, barcode, name, unit, price, cost, low_stock, active, category_id, market_price) VALUES (?,?,?,?,?,?,?,?,?,?)',
+                p.sku, p.barcode, p.name, p.unit, p.price, p.cost, p.low_stock, p.active, p.category_id, p.market_price);
+              ctx.prodKeys.set(p.sku, id); if (p.barcode) ctx.prodKeys.set(p.barcode, id);
+              if (target) await moveStock(t, id, target, 'dieu_chinh', { note: 'Nhập từ file: tồn ban đầu', userId: req.user.id });
+            } else {
+              const fakeId = -(i + 1);
+              ctx.prodKeys.set(p.sku, fakeId); if (p.barcode) ctx.prodKeys.set(p.barcode, fakeId);
+            }
+          } else {
+            for (const k of Object.keys(LABELS)) {
+              if (k === 'stock' || k === 'category') continue;
+              if (b[k] !== undefined && String(p[k]) !== String(old[k] ?? '')) line.changes.push(`${LABELS[k]}: ${old[k] ?? '—'} → ${p[k]}`);
+            }
+            if (newCat) line.changes.push(`Phân loại → "${newCat}" (tạo mới)`);
+            else if (b.category_id !== undefined && p.category_id !== old.category_id) line.changes.push('Phân loại: đổi');
+            if (target !== null && target !== old.stock) line.changes.push(`Tồn kho: ${old.stock} → ${target}`);
+            line.action = line.changes.length ? 'sua' : 'khong_doi';
+            if (old.barcode && old.barcode !== p.barcode && ctx.prodKeys.get(old.barcode) === old.id) ctx.prodKeys.delete(old.barcode);
+            if (p.barcode) ctx.prodKeys.set(p.barcode, old.id);
+            if (apply && line.changes.length) {
+              if (newCat) { p.category_id = cats.get(newCat.toLowerCase()) ?? (await t.insert('INSERT INTO categories (name) VALUES (?)', newCat)); cats.set(newCat.toLowerCase(), p.category_id); ctx.catIds.add(p.category_id); }
+              await t.run('UPDATE products SET barcode=?, name=?, unit=?, price=?, cost=?, low_stock=?, active=?, category_id=?, market_price=?, updated_at=now() WHERE id=?',
+                p.barcode, p.name, p.unit, p.price, p.cost, p.low_stock, p.active, p.category_id, p.market_price, old.id);
+              if (target !== null && target !== old.stock) await moveStock(t, old.id, r3(target - old.stock), 'dieu_chinh', { note: 'Cập nhật từ file Excel / Google Sheet', userId: req.user.id });
+            }
+          }
+        } catch (e) {
+          if (!(e instanceof HttpError)) throw e;
+          line.action = 'loi'; line.error = e.message; line.changes = [];
         }
-        if (!apply) throw ROLLBACK;
-      });
-    } catch (e) { if (e !== ROLLBACK) throw e; }
+      }
+    };
+    if (apply) await req.db.tx(processRows);
+    else await processRows(req.db);
     const count = a => out.filter(x => x.action === a).length;
     res.json({ applied: apply, rows: out, summary: { them: count('them'), sua: count('sua'), khong_doi: count('khong_doi'), loi: count('loi') } });
   });

@@ -1,7 +1,7 @@
 // Báo cáo kho + khách đặt hàng trong 7 ngày gần nhất kèm đề xuất quy trình: node scripts/bao-cao-tuan.mjs [--den YYYY-MM-DD]
 // Đọc dữ liệu bằng tài khoản CHỈ-ĐỌC backup_ro (như sao lưu), ghi file HTML vào Documents\KengBBQ-BaoCao\ rồi in đường dẫn.
 // Việc gửi Gmail do tác vụ tự động của Claude làm (kết nối Gmail), script này không gửi thư.
-import postgres from 'postgres';
+import pg from 'pg';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -19,9 +19,10 @@ const fileArg = process.argv.indexOf('--file'); // đọc từ file sao lưu / d
 let T = {};
 if (fileArg > 0) { const j = JSON.parse(readFileSync(process.argv[fileArg + 1], 'utf8')); T = j.tables ?? j; } else {
 const c = JSON.parse(readFileSync(CRED, 'utf8'));
-const sql = postgres({ host: c.host, port: c.port, database: c.database, username: c.user, password: c.password, ssl: 'require', max: 1, prepare: false, connect_timeout: 20, idle_timeout: 5 });
-const dump = async t => { const rows = []; let after = 0; for (;;) { const [{ r }] = await sql`select public.backup_dump(${t}, ${after}, 2000) as r`; rows.push(...r); if (r.length < 2000) break; after = r.at(-1).id; } return rows; };
-try { for (const t of ['products', 'categories', 'orders', 'order_items', 'stock_ins', 'stock_in_items', 'stock_moves', 'product_lots', 'suppliers', 'payments', 'cash_entries', 'app_settings']) T[t] = await dump(t); } finally { await sql.end({ timeout: 3 }).catch(() => {}); }
+const client = new pg.Client({ host: c.host, port: c.port, database: c.database, user: c.user, password: c.password, ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: 20000 });
+await client.connect();
+const dump = async t => { const rows = []; let after = 0; for (;;) { const { rows: [{ r }] } = await client.query('select public.backup_dump($1, $2, $3) as r', [t, after, 2000]); rows.push(...r); if (r.length < 2000) break; after = r.at(-1).id; } return rows; };
+try { for (const t of ['products', 'categories', 'orders', 'order_items', 'stock_ins', 'stock_in_items', 'stock_moves', 'product_lots', 'suppliers', 'payments', 'cash_entries', 'app_settings']) T[t] = await dump(t); } finally { await client.end().catch(() => {}); }
 }
 for (const k of ['products', 'categories', 'orders', 'order_items', 'stock_ins', 'stock_in_items', 'stock_moves', 'product_lots', 'suppliers', 'payments', 'cash_entries', 'app_settings']) T[k] ??= [];
 

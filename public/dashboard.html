@@ -89,13 +89,13 @@
   <div class="grid2" style="grid-template-columns:1fr 1fr">
     <div class="card"><h2>Công nợ khách hàng (phải thu) <span class="muted" id="recSum"></span></h2>
       <table><thead><tr><th>Khách hàng</th><th class="num">Đang nợ</th></tr></thead><tbody id="debtors"></tbody></table>
-      <p><a href="/khach-hang.html">Thu nợ khách hàng →</a></p></div>
+      <p><a href="/khach-hang">Thu nợ khách hàng →</a></p></div>
     <div class="card"><h2>Nợ phải trả nhà cung cấp <span class="muted" id="paySum"></span></h2>
       <table><thead><tr><th>Nhà cung cấp</th><th class="num">Mình đang nợ</th></tr></thead><tbody id="creditors"></tbody></table>
-      <p><a href="/nha-cung-cap.html">Trả nợ nhà cung cấp →</a></p></div>
+      <p><a href="/nha-cung-cap">Trả nợ nhà cung cấp →</a></p></div>
   </div>
   <div class="card"><h2>Đơn khách đặt theo trạng thái</h2><div id="online" class="row"></div>
-    <p><a href="/don-hang.html">Đi tới danh sách đơn →</a></p></div>
+    <p><a href="/don-hang">Đi tới danh sách đơn →</a></p></div>
 </main>
 <div id="tip" role="tooltip"></div>
 <script type="module">
@@ -123,11 +123,11 @@ const paint = d => {
     ['Doanh thu hôm nay', vnd(d.today.revenue), `${d.today.orders} đơn · lãi gộp ${vnd(d.today.profit)}`, 0, "cash", spark(dd.map(r => r.quay + r.online), COL.s1)],
     [`Doanh thu ${d.days} ngày`, vnd(d.range.revenue), `${d.range.orders} đơn · ${d.range.items} sản phẩm`, 0, "chart", spark(dd.map(r => r.quay + r.online), COL.s1)],
     [`Lãi gộp ${d.days} ngày`, vnd(d.range.profit), d.range.revenue ? `Biên lãi ${Math.round(d.range.profit / d.range.revenue * 100)}%` : '', 0, "wallet", spark(dd.map(r => r.profit), COL.s3)],
-    ['Đơn online chờ xác nhận', pending, pending ? '<a href="/don-hang.html">Xử lý ngay →</a>' : 'Không có đơn chờ', 0, "clipboard", ''],
+    ['Đơn online chờ xác nhận', pending, pending ? '<a href="/don-hang">Xử lý ngay →</a>' : 'Không có đơn chờ', 0, "clipboard", ''],
     ['Giá trị tồn kho (giá vốn)', vnd(d.stock_value), `${d.low_stock.length} mặt hàng dưới tồn min`, d.low_stock.length, "store"],
     [`Hủy hàng ${d.days} ngày`, vnd(d.write_off_value), `${d.write_offs.length} lần báo hủy`, d.write_off_value, "trash"],
-    ['Khách nợ (phải thu)', vnd(d.receivable), `${d.debtors.length} khách đang nợ · <a href="/khach-hang.html">Xem →</a>`, d.receivable, "contact"],
-    ['Nợ nhà cung cấp (phải trả)', vnd(d.payable), `${d.creditors.length} NCC · <a href="/nha-cung-cap.html">Xem →</a>`, d.payable, "truck"],
+    ['Khách nợ (phải thu)', vnd(d.receivable), `${d.debtors.length} khách đang nợ · <a href="/khach-hang">Xem →</a>`, d.receivable, "contact"],
+    ['Nợ nhà cung cấp (phải trả)', vnd(d.payable), `${d.creditors.length} NCC · <a href="/nha-cung-cap">Xem →</a>`, d.payable, "truck"],
     [`Lệch kiểm kê ${d.days} ngày`, vnd(d.variance_short - d.variance_over), `Thiếu ${vnd(d.variance_short)} · thừa ${vnd(d.variance_over)}`, d.variance_short, "alert"],
   ].map(([t, v, s, warn, icon, sp]) => `<div class="tile ${warn ? 'warn' : ''}"><div class="hd"><span class="gi">${ic(icon)}</span><span class="muted">${t}</span></div><div class="big">${v}</div><div class="muted">${s}</div>${sp || ''}</div>`).join('');
   const dm2 = iso => time(iso).split(' ').pop();
@@ -142,9 +142,9 @@ const paint = d => {
 
   $('#recSum').textContent = d.receivable ? '· ' + vnd(d.receivable) : '';
   $('#paySum').textContent = d.payable ? '· ' + vnd(d.payable) : '';
-  $('#debtors').innerHTML = d.debtors.map(c => `<tr class="click" data-href="/khach-hang.html?id=${c.id}"><td>${esc(c.name)}<div class="muted">${esc(c.phone || '')}</div></td>
+  $('#debtors').innerHTML = d.debtors.map(c => `<tr class="click" data-href="/khach-hang?id=${c.id}"><td>${esc(c.name)}<div class="muted">${esc(c.phone || '')}</div></td>
     <td class="num minus">${vnd(c.debt)}</td></tr>`).join('') || '<tr><td colspan="2" class="empty">Không có khách nào đang nợ</td></tr>';
-  $('#creditors').innerHTML = d.creditors.map(s => `<tr class="click" data-href="/nha-cung-cap.html?id=${s.id}"><td>${esc(s.name)}<div class="muted">${esc(s.phone || '')}</div></td>
+  $('#creditors').innerHTML = d.creditors.map(s => `<tr class="click" data-href="/nha-cung-cap?id=${s.id}"><td>${esc(s.name)}<div class="muted">${esc(s.phone || '')}</div></td>
     <td class="num minus">${vnd(s.debt)}</td></tr>`).join('') || '<tr><td colspan="2" class="empty">Không nợ nhà cung cấp nào</td></tr>';
   drawCharts(d);
   $('#top').innerHTML = d.top.map(t => `<tr><td>${esc(t.name)}</td><td class="num">${t.qty}</td><td class="num">${vnd(t.revenue)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">Chưa có dữ liệu</td></tr>';

@@ -6,12 +6,12 @@ import { makeReq, makeRes, errorResponse } from './mini.js';
 
 const apps = new Map(); // dựng 1 lần cho mỗi mode trong mỗi isolate
 
-export async function handle(request, { env, db, assets, cache = apps }) {
+export async function handle(request, { env, db, assets, cache = apps, waitUntil = null }) {
   const mode = env.APP_MODE === 'shop' ? 'shop' : 'admin';
   let a = cache.get(mode);
   if (!a) cache.set(mode, a = (mode === 'shop' ? createShopApp : createAdminApp)(env));
   try {
-    const req = await makeReq(request, db), res = makeRes();
+    const req = await makeReq(request, db, waitUntil), res = makeRes();
     if (!req.path.startsWith('/api/') && !req.path.startsWith('/internal/lech') && request.method !== 'GET' && request.method !== 'HEAD') return new Response('Not found', { status: 404 });
     if (await a.app.handle(req, res)) return res.toResponse();
     if (req.path.startsWith('/api/')) return Response.json({ error: 'Không tìm thấy' }, { status: 404 });

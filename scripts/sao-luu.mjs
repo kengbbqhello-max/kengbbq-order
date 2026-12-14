@@ -2,7 +2,7 @@
 // - Chạy mỗi lần đăng nhập Windows và mỗi giờ (Task Scheduler); chỉ sao lưu khi bản gần nhất đã quá 48 giờ (--force: bỏ qua kiểm tra).
 // - Lưu vào Documents\\KengBBQ-SaoLuu\\sao-luu-NGÀY_GIỜ.json (giờ Việt Nam). KHÔNG BAO GIỜ tự xóa bản nào; chỉ xóa khi người dùng yêu cầu.
 // - Dùng tài khoản database CHỈ-ĐỌC (backup_ro, xem supabase/05-sao-luu-chi-doc.sql). Mật khẩu ở %APPDATA%\\KengBBQ\\backup-credentials.json.
-import postgres from 'postgres';
+import pg from 'pg';
 import { readFileSync, writeFileSync, renameSync, readdirSync, statSync, mkdirSync, appendFileSync, unlinkSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
@@ -29,16 +29,17 @@ if (!FORCE && last && Date.now() - last.t < EVERY_MS) {
 
 if (!existsSync(CRED)) { log(`LỖI: không thấy file mật khẩu sao lưu ${CRED}`); process.exit(2); }
 const c = JSON.parse(readFileSync(CRED, 'utf8'));
-const sql = postgres({ host: c.host, port: c.port, database: c.database, username: c.user, password: c.password, ssl: 'require', max: 1, prepare: false, connect_timeout: 20, idle_timeout: 5 });
+const client = new pg.Client({ host: c.host, port: c.port, database: c.database, user: c.user, password: c.password, ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: 20000 });
+await client.connect();
 
 try {
-  const [{ t: tables }] = await sql`select public.backup_tables() as t`;
+  const { rows: [{ t: tables }] } = await client.query('select public.backup_tables() as t');
   if (!tables?.length) throw new Error('Không lấy được danh sách bảng');
   const out = { xuat_luc: new Date().toISOString(), xuat_luc_gio_vn: vnNow(), nguon: 'supabase:nwkbmbifwomwrmbdpazg', ghi_chu: 'Sao lưu đầy đủ mọi bảng (không gồm phiên đăng nhập). Chứa mã băm mật khẩu: giữ kín.', tables: {}, so_dong: {} };
   for (const t of tables) {
     const rows = []; let after = 0;
     for (;;) {
-      const [{ r: page }] = await sql`select public.backup_dump(${t}, ${after}, ${PAGE}) as r`;
+      const { rows: [{ r: page }] } = await client.query('select public.backup_dump($1, $2, $3) as r', [t, after, PAGE]);
       rows.push(...page);
       if (page.length < PAGE || page.at(-1).id === undefined) break; // bảng khóa ghép không có id: đã lấy hết một lần
       after = page.at(-1).id;
@@ -59,5 +60,5 @@ try {
   log(`LỖI sao lưu: ${e.message}  (sẽ tự thử lại ở lần chạy kế tiếp)`);
   process.exitCode = 1;
 } finally {
-  await sql.end({ timeout: 3 }).catch(() => {});
+  await client.end().catch(() => {});
 }

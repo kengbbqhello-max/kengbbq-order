@@ -1,6 +1,8 @@
 // Web quản trị TỔNG KHO: chuyển từ server.js (Express + SQLite) sang Pages Functions + Postgres. Nghiệp vụ giữ nguyên.
 import { registerDiffRoutes } from './branch-diff.js';
-import bwipjs from 'bwip-js/browser';
+import { renderSVG } from 'uqr';
+import { code128Svg } from './code128.js';
+import { edgeCacheJson } from './pg.js';
 import { createRouter } from './mini.js';
 import { HttpError, int, dec, r3, str, norm, HASH_SQL } from './util.js';
 import { moveStock, ensureLot, applyOrderStock, buildLines, insertOrder, itemsOf, setupAuth } from './core.js';
@@ -33,7 +35,7 @@ export const PAGES = {
   '/khach-hang.html': ROLES,
   '/nha-cung-cap.html': ['admin', 'kho'],
 };
-const HOME = { admin: '/dashboard.html', kho: '/san-pham.html', nhan_vien: '/ban-hang.html' };
+const HOME = { admin: '/dashboard', kho: '/san-pham', nhan_vien: '/ban-hang' };
 
 // Luồng trạng thái đơn hợp lệ.
 const NEXT = {
@@ -127,7 +129,7 @@ const supInput = b => ({ name: str(b.name, 'tên nhà cung cấp', { required: t
   address: str(b.address, 'địa chỉ', { max: 300 }), note: str(b.note, 'ghi chú', { max: 500 }), active: b.active === undefined ? 1 : (b.active ? 1 : 0) });
 
 // ---------- sản phẩm ----------
-async function productInput(db, b, old = {}) {
+async function productInput(db, b, old = {}, ctx = null) {
   const pick = (k, fn) => (b[k] !== undefined ? fn(b[k]) : old[k]);
   const p = {
     sku: pick('sku', v => str(v, 'SKU', { required: true, max: 64 })),
@@ -141,13 +143,20 @@ async function productInput(db, b, old = {}) {
     category_id: pick('category_id', v => (v === null || v === '' ? null : int(v, 'Phân loại', 1))) ?? null,
     market_price: pick('market_price', v => (v ? 1 : 0)) ?? 0,
   };
-  if (p.category_id && !(await db.get('SELECT 1 AS x FROM categories WHERE id = ?', p.category_id))) throw new HttpError(400, 'Phân loại không tồn tại');
+  if (p.category_id && (ctx ? !ctx.catIds.has(p.category_id) : !(await db.get('SELECT 1 AS x FROM categories WHERE id = ?', p.category_id)))) throw new HttpError(400, 'Phân loại không tồn tại');
   if (!p.sku || !p.name || p.price === undefined) throw new HttpError(400, 'Cần có SKU, tên và giá bán');
   if (p.low_stock === undefined) throw new HttpError(400, 'Vui lòng nhập tồn tối thiểu (min) để hệ thống cảnh báo hết hàng');
+  const selfId = old.id ?? 0;
   for (const [val, label] of [[p.sku, 'SKU'], [p.barcode, 'Mã vạch']]) {
     if (!val) continue;
-    const dup = await db.get('SELECT id FROM products WHERE (sku = ? OR barcode = ?) AND id <> ?', val, val, old.id ?? 0)
-      || await db.get('SELECT id FROM product_lots WHERE lot_sku = ?', val);
+    let dup;
+    if (ctx) {
+      const owner = ctx.prodKeys.get(val);
+      dup = (owner !== undefined && owner !== selfId) || ctx.lotSkus.has(val);
+    } else {
+      dup = await db.get('SELECT id FROM products WHERE (sku = ? OR barcode = ?) AND id <> ?', val, val, selfId)
+        || await db.get('SELECT id FROM product_lots WHERE lot_sku = ?', val);
+    }
     if (dup) throw new HttpError(409, `${label} "${val}" đã được dùng cho sản phẩm hoặc lô hàng khác`);
   }
   return p;
@@ -206,12 +215,14 @@ export function createAdminApp(env = {}) {
       res.redirect(HOME[u.role]);
     } catch (e) { res.status(e.status || 500).type('text/html; charset=utf-8').send(ssoFail(e.status ? e.message : 'Lỗi hệ thống')); }
   });
-  // Dashboard Tổng (KẺNG BBQ TỔNG) đọc số liệu tổng hợp, chỉ đọc, bằng khóa bí mật SYNC_SECRET. Chưa đặt khóa thì tắt hẳn.
+  // Dashboard Tổng (KẺNG BBQ TỔNG) đọc số liệu tổng hợp, chỉ đọc, bằng khóa bí mật SYNC_SECRET. Edge Cache 30s (bỏ qua khi ?fresh=1).
   app.get('/internal/summary', async (req, res) => {
     if (!env.SYNC_SECRET) throw new HttpError(503, 'Chưa cài khóa bí mật SYNC_SECRET cho Kho Tổng');
     const a = String(req.headers['x-sync-secret'] || ''), b = env.SYNC_SECRET; let diff = a.length ^ b.length; for (let i = 0; i < b.length; i++) diff |= (a.charCodeAt(i) || 0) ^ b.charCodeAt(i);
     if (diff) throw new HttpError(403, 'Khóa bí mật không đúng');
-    res.json(await khoSummary(req.db, req.query.days));
+    const days = Math.min(Math.max(Number(req.query.days) || 7, 1), 3660), fresh = req.query.fresh === '1';
+    const out = await edgeCacheJson(req.raw, req.waitUntil, `kho:sum:${days}`, 30, () => khoSummary(req.db, days), { bypass: fresh });
+    res.json(out);
   });
   // Đẩy toàn bộ sản phẩm + phân loại sang KIỂM KHO CN (một chiều, bằng SYNC_SECRET). Chỉ admin bấm; KIỂM KHO CN thêm mới hoặc cập nhật theo mã hàng.
   app.post('/api/kiemkho/dong-bo', need('admin'), async (req, res) => {
@@ -277,13 +288,14 @@ export function createAdminApp(env = {}) {
     res.json(await getCustomer(db, id));
   });
   app.get('/api/customers/:id', need('admin', 'nhan_vien'), async (req, res) => {
-    const { db } = req, c = await getCustomer(db, int(req.params.id, 'id', 1));
-    c.orders = await db.all(`SELECT id, code, channel, status, total, paid, ${debtOf} AS debt, created_at FROM orders
-                             WHERE customer_id = ? ORDER BY id DESC LIMIT 300`, c.id);
-    c.returns = await db.all('SELECT r.*, o.code AS order_code FROM returns r LEFT JOIN orders o ON o.id = r.order_id WHERE r.customer_id = ? ORDER BY r.id DESC', c.id);
-    c.payments = await db.all(`SELECT p.*, o.code AS order_code, u.full_name AS user_name FROM payments p LEFT JOIN orders o ON o.id = p.order_id
-                               LEFT JOIN users u ON u.id = p.user_id WHERE p.customer_id = ? AND p.source = 'cong_no' ORDER BY p.id DESC`, c.id);
-    res.json(c);
+    const { db } = req, cid = int(req.params.id, 'id', 1);
+    const [c, orders, returns, payments] = await Promise.all([
+      getCustomer(db, cid),
+      db.all(`SELECT id, code, channel, status, total, paid, ${debtOf} AS debt, created_at FROM orders WHERE customer_id = ? ORDER BY id DESC LIMIT 300`, cid),
+      db.all('SELECT r.*, o.code AS order_code FROM returns r LEFT JOIN orders o ON o.id = r.order_id WHERE r.customer_id = ? ORDER BY r.id DESC', cid),
+      db.all(`SELECT p.*, o.code AS order_code, u.full_name AS user_name FROM payments p LEFT JOIN orders o ON o.id = p.order_id LEFT JOIN users u ON u.id = p.user_id WHERE p.customer_id = ? AND p.source = 'cong_no' ORDER BY p.id DESC`, cid),
+    ]);
+    res.json({ ...c, orders, returns, payments });
   });
   app.post('/api/customers/:id/payments', need('admin', 'nhan_vien'), async (req, res) => {
     const { db } = req, c = await getCustomer(db, int(req.params.id, 'id', 1));
@@ -312,14 +324,17 @@ export function createAdminApp(env = {}) {
     res.json(await getSupplier(db, id));
   });
   app.get('/api/suppliers/:id', need('admin', 'kho'), async (req, res) => {
-    const { db } = req, s = await getSupplier(db, int(req.params.id, 'id', 1));
-    s.purchases = await db.all(`SELECT id, code, total, ship_fee, paid, GREATEST(total - paid, 0) AS debt, created_at,
-                                (SELECT SUM(qty) FROM stock_in_items WHERE stock_in_id = stock_ins.id) AS item_count
-                                FROM stock_ins WHERE supplier_id = ? ORDER BY id DESC LIMIT 300`, s.id);
-    s.returns = await db.all('SELECT r.*, si.code AS stock_in_code FROM returns r LEFT JOIN stock_ins si ON si.id = r.stock_in_id WHERE r.supplier_id = ? ORDER BY r.id DESC', s.id);
-    s.payments = await db.all(`SELECT p.*, si.code AS stock_in_code, u.full_name AS user_name FROM payments p LEFT JOIN stock_ins si ON si.id = p.stock_in_id
-                               LEFT JOIN users u ON u.id = p.user_id WHERE p.supplier_id = ? AND p.source = 'cong_no' ORDER BY p.id DESC`, s.id);
-    res.json(s);
+    const { db } = req, sid = int(req.params.id, 'id', 1);
+    const [s, purchases, returns, payments] = await Promise.all([
+      getSupplier(db, sid),
+      db.all(`SELECT id, code, total, ship_fee, paid, GREATEST(total - paid, 0) AS debt, created_at,
+        (SELECT SUM(qty) FROM stock_in_items WHERE stock_in_id = stock_ins.id) AS item_count
+        FROM stock_ins WHERE supplier_id = ? ORDER BY id DESC LIMIT 300`, sid),
+      db.all('SELECT r.*, si.code AS stock_in_code FROM returns r LEFT JOIN stock_ins si ON si.id = r.stock_in_id WHERE r.supplier_id = ? ORDER BY r.id DESC', sid),
+      db.all(`SELECT p.*, si.code AS stock_in_code, u.full_name AS user_name FROM payments p LEFT JOIN stock_ins si ON si.id = p.stock_in_id
+        LEFT JOIN users u ON u.id = p.user_id WHERE p.supplier_id = ? AND p.source = 'cong_no' ORDER BY p.id DESC`, sid),
+    ]);
+    res.json({ ...s, purchases, returns, payments });
   });
   app.post('/api/suppliers/:id/payments', need('admin', 'kho'), async (req, res) => {
     const { db } = req, s = await getSupplier(db, int(req.params.id, 'id', 1));
@@ -372,12 +387,13 @@ export function createAdminApp(env = {}) {
   // ---------- phân loại sản phẩm ----------
   app.get('/api/categories', needAny, async (req, res) =>
     res.json(await req.db.all('SELECT c.id, c.name, c.sort_order, (SELECT COUNT(*) FROM products p WHERE p.category_id = c.id) AS n FROM categories c ORDER BY c.sort_order, c.name')));
-  // Sắp xếp lại: gửi danh sách id theo thứ tự mới, thứ tự = vị trí trong danh sách.
+  // Sắp xếp lại: 1 câu UPDATE unnest duy nhất thay vì N câu tuần tự.
   const reorder = table => async (req, res) => {
     const ids = req.body?.ids;
     if (!Array.isArray(ids) || !ids.length || ids.length > 2000) throw new HttpError(400, 'Danh sách sắp xếp không hợp lệ');
     const clean = ids.map(id => int(id, 'id', 1));
-    await req.db.tx(async t => { for (const [i, id] of clean.entries()) await t.run(`UPDATE ${table} SET sort_order = ? WHERE id = ?`, i, id); });
+    const ords = clean.map((_, i) => i);
+    await req.db.run(`UPDATE ${table} t SET sort_order = u.ord FROM unnest(?::int[], ?::int[]) AS u(id, ord) WHERE t.id = u.id`, clean, ords);
     res.json({ ok: true });
   };
   app.post('/api/categories/reorder', need('admin', 'kho'), reorder('categories'));
@@ -470,22 +486,34 @@ export function createAdminApp(env = {}) {
     if (!paidAll && !supplierId) throw new HttpError(400, 'Đơn nhập chưa thanh toán cần chọn nhà cung cấp để theo dõi công nợ');
     const supplierName = sup?.name ?? str(b.supplier, 'nhà cung cấp');
     const result = await db.tx(async t => {
+      const pids = [...new Set(items.map(i => i.product_id))];
+      const prodList = await t.all('SELECT id, name, sku, cost, market_price FROM products WHERE id = ANY(?::int[])', pids);
+      const prodMap = new Map(prodList.map(p => [p.id, p]));
+      for (const i of items) {
+        const prod = prodMap.get(i.product_id);
+        if (!prod) throw new HttpError(400, 'Sản phẩm không tồn tại');
+        if (prod.market_price && i.cost === null) throw new HttpError(400, `Nhập giá nhập cho sản phẩm thời giá "${prod.name}"`);
+      }
       const id = await t.insert('INSERT INTO stock_ins (supplier, supplier_id, note, ship_fee, user_id) VALUES (?,?,?,?,?)',
         supplierName, supplierId, str(b.note, 'ghi chú', { max: 500 }), shipFee, req.user.id);
       let goods = 0;
-      const lots = [];
+      const lots = [], itemPids = [], itemLots = [], itemQtys = [], itemCosts = [], mktPids = [], mktCosts = [];
       for (const i of items) {
+        const prod = prodMap.get(i.product_id);
         const lot = await ensureLot(t, i.product_id, i.qty); // mỗi ngày nhập = 1 SKU lô riêng
-        const prod = await t.get('SELECT name, cost, market_price FROM products WHERE id = ?', i.product_id);
-        if (!prod) throw new HttpError(400, 'Sản phẩm không tồn tại');
-        if (prod.market_price && i.cost === null) throw new HttpError(400, `Nhập giá nhập cho sản phẩm thời giá "${prod.name}"`);
         const cost = i.cost ?? prod.cost; // để trống = giá vốn hiện tại
-        if (prod.market_price) await t.run('UPDATE products SET cost = ? WHERE id = ?', cost, i.product_id); // giá tham khảo = giá nhập gần nhất
-        await t.run('INSERT INTO stock_in_items (stock_in_id, product_id, lot_id, qty, cost) VALUES (?,?,?,?,?)', id, i.product_id, lot.id, i.qty, cost);
+        if (prod.market_price) { mktPids.push(i.product_id); mktCosts.push(cost); }
+        itemPids.push(i.product_id); itemLots.push(lot.id); itemQtys.push(i.qty); itemCosts.push(cost);
         goods += Math.round(cost * i.qty);
         await moveStock(t, i.product_id, i.qty, 'nhap_kho', { stockInId: id, lotId: lot.id, userId: req.user.id, note: supplierName });
         lots.push({ product_id: i.product_id, lot_sku: lot.lot_sku, received_date: lot.received_date, qty: i.qty });
       }
+      if (mktPids.length) {
+        await t.run('UPDATE products p SET cost = u.c FROM unnest(?::int[], ?::bigint[]) AS u(id, c) WHERE p.id = u.id', mktPids, mktCosts);
+      }
+      await t.run(`INSERT INTO stock_in_items (stock_in_id, product_id, lot_id, qty, cost)
+        SELECT ?, u.pid, u.lid, u.q, u.c FROM unnest(?::int[], ?::int[], ?::double precision[], ?::bigint[]) AS u(pid, lid, q, c)`,
+        id, itemPids, itemLots, itemQtys, itemCosts);
       const total = goods + shipFee;
       await t.run('UPDATE stock_ins SET code = ?, goods_total = ?, total = ?, paid = ? WHERE id = ?', 'PN' + String(id).padStart(6, '0'), goods, total, paidAll ? total : 0, id);
       if (paidAll) await addPayment(t, 'chi', { supplierId, stockInId: id, amount: total, note: 'Thanh toán khi nhập hàng', userId: req.user.id, source: 'nhap_hang' });
@@ -574,15 +602,15 @@ export function createAdminApp(env = {}) {
                                ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY m.id DESC LIMIT ${lim(req, 1000)}`, ...args));
   });
 
-  // ---------- mã vạch, QR ----------
-  const svg = (res, opts) => {
-    try { res.type('image/svg+xml').set('Cache-Control', 'max-age=86400').send(bwipjs.toSVG(opts)); }
+  // ---------- mã vạch, QR (thuần JS: uqr + code128.js, bỏ bwip-js 2.3 MB) ----------
+  const sendSvg = (res, fn) => {
+    try { res.type('image/svg+xml').set('Cache-Control', 'max-age=86400').send(fn()); }
     catch (e) { throw new HttpError(400, 'Không tạo được mã: ' + String(e.message || e).slice(0, 100)); }
   };
   app.get('/api/barcode.svg', need('admin', 'kho'), (req, res) =>
-    svg(res, { bcid: 'code128', text: str(req.query.text, 'mã', { required: true, max: 64 }), height: 10, includetext: true, textxalign: 'center' }));
+    sendSvg(res, () => code128Svg(str(req.query.text, 'mã', { required: true, max: 64 }), { height: 42, barWidth: 2, includeText: true })));
   app.get('/api/qr.svg', needAny, (req, res) =>
-    svg(res, { bcid: 'qrcode', text: str(req.query.text, 'nội dung', { required: true, max: 500 }), scale: 4 }));
+    sendSvg(res, () => renderSVG(str(req.query.text, 'nội dung', { required: true, max: 500 }), { ecc: 'M', border: 2, pixelSize: 4 })));
   // QR nhập kho cho chi nhánh: chữ ký HMAC bằng SYNC_SECRET, khớp signBill của KIỂM KHO CN (keng-kiemkho/server.js).
   app.get('/api/orders/:id/qr', need('admin', 'nhan_vien'), async (req, res) => {
     const { db } = req, id = int(req.params.id, 'id', 1);
@@ -599,7 +627,7 @@ export function createAdminApp(env = {}) {
     let text = JSON.stringify({ ...bill, sig });
     if (text.length > 2000) text = JSON.stringify({ ...bill, items: items.map(({ code, qty, price }) => ({ code, qty, price })), sig }); // quá dài: bỏ tên hàng, chi nhánh lấy tên theo mã hàng đã đồng bộ
     if (text.length > 2800) throw new HttpError(409, 'Đơn quá nhiều mặt hàng (' + items.length + ') nên không nhét vừa một mã QR. Hãy tách thành 2 đơn.');
-    try { res.json({ text, svg: bwipjs.toSVG({ bcid: 'qrcode', text, scale: 3, eclevel: 'L' }), branch_id: o.kk_branch_id, customer: o.cust, items: items.length }); }
+    try { res.json({ text, svg: renderSVG(text, { ecc: 'L', border: 2, pixelSize: 3 }), branch_id: o.kk_branch_id, customer: o.cust, items: items.length }); }
     catch (e) { throw new HttpError(400, 'Không tạo được QR: ' + String(e.message || e).slice(0, 100)); }
   });
   app.get('/api/shop-url', needAny, (req, res) => res.json({ url: shopUrl() }));
@@ -723,46 +751,58 @@ export function createAdminApp(env = {}) {
     res.json(await getOrder(db, id));
   });
 
-  // ---------- dashboard (admin) ----------
+  // ---------- dashboard (admin): gộp 15 → 9 câu SQL song song ----------
   app.get('/api/dashboard', adminOnly, async (req, res) => {
     const { db } = req, days = int(req.query.days ?? 30, 'Số ngày', 1, 3660);
     // Ngày tính theo giờ Việt Nam (UTC+7). Đơn online tính doanh thu vào ngày giao (updated_at của trạng thái da_giao).
     const doneAt = "CASE o.channel WHEN 'online' THEN o.updated_at ELSE o.created_at END";
     const doneDay = vnDay(`(${doneAt})`);
     const inRange = `o.status IN ('hoan_thanh','da_giao') AND ${doneDay} > ${vnToday(days)}`;
-    const today = `o.status IN ('hoan_thanh','da_giao') AND ${doneDay} = ${vnToday(0)}`;
+    const isToday = `${doneDay} = ${vnToday(0)}`;
     const movesInRange = `${vnDay('m.created_at')} > ${vnToday(days)}`;
-    const kpi = sql => db.get(`SELECT COUNT(DISTINCT o.id) AS orders, COALESCE(SUM(round(i.price * i.qty)), 0) AS revenue,
-                               COALESCE(SUM(round((i.price - i.cost) * i.qty)), 0) AS profit, COALESCE(SUM(i.qty), 0) AS items
-                               FROM orders o JOIN order_items i ON i.order_id = o.id WHERE ${sql}`);
-    const moves = reason => db.all(`SELECT m.created_at, p.name, p.sku, p.unit, m.delta, m.balance_after - m.delta AS theory,
-                                           m.balance_after AS actual, m.delta * m.unit_cost AS value, m.note, u.full_name AS user_name
-                                    FROM stock_moves m JOIN products p ON p.id = m.product_id LEFT JOIN users u ON u.id = m.user_id
-                                    WHERE m.reason = ? AND ${movesInRange} ORDER BY m.id DESC LIMIT 100`, reason);
-    const [writeOffs, variances, q_today, q_range, q_daily, q_daily_profit, q_stock_by_cat, q_top, q_online, q_low_stock, q_stock_value, q_receivable, q_payable, q_debtors, q_creditors] = await Promise.all([ // song song: database ở xa, chạy lần lượt là chậm
-      moves('huy_hang'),
-      moves('dieu_chinh'),
-      kpi(today),
-      kpi(inRange),
-      db.all(`SELECT ${doneDay} AS day,
-                             SUM(CASE WHEN o.channel = 'quay' THEN o.total ELSE 0 END) AS quay,
-                             SUM(CASE WHEN o.channel = 'online' THEN o.total ELSE 0 END) AS online
-                           FROM orders o WHERE ${inRange} GROUP BY ${doneDay} ORDER BY day`),
-      db.all(`SELECT ${doneDay} AS day, COALESCE(SUM(round((i.price - i.cost) * i.qty)), 0) AS profit
-                                  FROM orders o JOIN order_items i ON i.order_id = o.id WHERE ${inRange} GROUP BY ${doneDay} ORDER BY day`),
+    const [allMoves, kpiRow, dailyCombined, q_stock_by_cat, q_top, q_online, q_low_stock, scalars, q_debtors, q_creditors] = await Promise.all([
+      db.all(`SELECT reason, created_at, name, sku, unit, delta, theory, actual, value, note, user_name FROM (
+        SELECT m.reason, m.created_at, p.name, p.sku, p.unit, m.delta, m.balance_after - m.delta AS theory,
+               m.balance_after AS actual, m.delta * m.unit_cost AS value, m.note, u.full_name AS user_name,
+               ROW_NUMBER() OVER (PARTITION BY m.reason ORDER BY m.id DESC) AS rn
+        FROM stock_moves m JOIN products p ON p.id = m.product_id LEFT JOIN users u ON u.id = m.user_id
+        WHERE m.reason IN ('huy_hang','dieu_chinh') AND ${movesInRange}
+      ) x WHERE rn <= 100 ORDER BY reason, rn`),
+      db.get(`SELECT
+        COUNT(DISTINCT o.id) FILTER (WHERE ${isToday}) AS t_orders,
+        COALESCE(SUM(round(i.price * i.qty)) FILTER (WHERE ${isToday}), 0) AS t_revenue,
+        COALESCE(SUM(round((i.price - i.cost) * i.qty)) FILTER (WHERE ${isToday}), 0) AS t_profit,
+        COALESCE(SUM(i.qty) FILTER (WHERE ${isToday}), 0) AS t_items,
+        COUNT(DISTINCT o.id) AS r_orders,
+        COALESCE(SUM(round(i.price * i.qty)), 0) AS r_revenue,
+        COALESCE(SUM(round((i.price - i.cost) * i.qty)), 0) AS r_profit,
+        COALESCE(SUM(i.qty), 0) AS r_items
+        FROM orders o JOIN order_items i ON i.order_id = o.id WHERE ${inRange}`),
+      db.all(`WITH ord AS (SELECT o.id, ${doneDay} AS day, o.channel, o.total FROM orders o WHERE ${inRange}),
+        rev AS (SELECT day, SUM(CASE WHEN channel = 'quay' THEN total ELSE 0 END) AS quay, SUM(CASE WHEN channel = 'online' THEN total ELSE 0 END) AS online FROM ord GROUP BY day),
+        prof AS (SELECT o.day, COALESCE(SUM(round((i.price - i.cost) * i.qty)), 0) AS profit FROM ord o JOIN order_items i ON i.order_id = o.id GROUP BY o.day)
+        SELECT r.day, r.quay, r.online, COALESCE(p.profit, 0) AS profit FROM rev r LEFT JOIN prof p ON p.day = r.day ORDER BY r.day`),
       db.all(`SELECT COALESCE(c.name, 'Khác') AS name, COALESCE(SUM(p.stock * p.cost), 0) AS value, COUNT(*) AS n
-                                 FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.active = 1 GROUP BY COALESCE(c.name, 'Khác') ORDER BY value DESC LIMIT 12`),
+              FROM products p LEFT JOIN categories c ON c.id = p.category_id WHERE p.active = 1 GROUP BY COALESCE(c.name, 'Khác') ORDER BY value DESC LIMIT 12`),
       db.all(`SELECT MAX(i.name) AS name, SUM(i.qty) AS qty, SUM(round(i.price * i.qty)) AS revenue
-                         FROM orders o JOIN order_items i ON i.order_id = o.id WHERE ${inRange}
-                         GROUP BY i.product_id ORDER BY qty DESC LIMIT 5`),
+              FROM orders o JOIN order_items i ON i.order_id = o.id WHERE ${inRange}
+              GROUP BY i.product_id ORDER BY qty DESC LIMIT 5`),
       db.all("SELECT status, COUNT(*) AS n FROM orders WHERE channel = 'online' GROUP BY status"),
       db.all('SELECT id, sku, name, stock, low_stock, unit FROM products WHERE active = 1 AND stock <= low_stock ORDER BY stock, name LIMIT 20'),
-      db.get('SELECT COALESCE(SUM(stock * cost), 0) AS v FROM products WHERE active = 1'),
-      db.get(`SELECT COALESCE(SUM(GREATEST(total - paid, 0)), 0) AS v FROM orders WHERE ${DEBT_ORDER}`),
-      db.get('SELECT COALESCE(SUM(GREATEST(total - paid, 0)), 0) AS v FROM stock_ins'),
+      db.get(`SELECT
+        COALESCE((SELECT SUM(stock * cost) FROM products WHERE active = 1), 0) AS stock_v,
+        COALESCE((SELECT SUM(GREATEST(total - paid, 0)) FROM orders WHERE ${DEBT_ORDER}), 0) AS recv_v,
+        COALESCE((SELECT SUM(GREATEST(total - paid, 0)) FROM stock_ins), 0) AS pay_v`),
       db.all(`SELECT u.id, u.full_name AS name, u.phone, ${custDebt} AS debt FROM users u WHERE u.role = 'khach' AND ${custDebt} > 0 ORDER BY debt DESC LIMIT 10`),
       db.all(`SELECT s.id, s.name, s.phone, ${supDebt} AS debt FROM suppliers s WHERE ${supDebt} > 0 ORDER BY debt DESC LIMIT 10`),
     ]);
+    const stripReason = ({ reason, ...r }) => r;
+    const writeOffs = allMoves.filter(m => m.reason === 'huy_hang').map(stripReason);
+    const variances = allMoves.filter(m => m.reason === 'dieu_chinh').map(stripReason);
+    const q_today = { orders: kpiRow.t_orders, revenue: kpiRow.t_revenue, profit: kpiRow.t_profit, items: kpiRow.t_items };
+    const q_range = { orders: kpiRow.r_orders, revenue: kpiRow.r_revenue, profit: kpiRow.r_profit, items: kpiRow.r_items };
+    const q_daily = dailyCombined.map(d => ({ day: d.day, quay: d.quay, online: d.online }));
+    const q_daily_profit = dailyCombined.map(d => ({ day: d.day, profit: d.profit }));
     res.json({
       days,
       today: q_today,
@@ -773,15 +813,15 @@ export function createAdminApp(env = {}) {
       top: q_top,
       online: q_online,
       low_stock: q_low_stock,
-      stock_value: q_stock_value.v,
+      stock_value: scalars.stock_v,
       write_offs: writeOffs,
       write_off_value: -writeOffs.reduce((s, m) => s + m.value, 0),
       variances,
       variance_short: -variances.filter(m => m.delta < 0).reduce((s, m) => s + m.value, 0),
       variance_over: variances.filter(m => m.delta > 0).reduce((s, m) => s + m.value, 0),
       // Công nợ: khách nợ mình (phải thu) và mình nợ NCC (phải trả).
-      receivable: q_receivable.v,
-      payable: q_payable.v,
+      receivable: scalars.recv_v,
+      payable: scalars.pay_v,
       debtors: q_debtors,
       creditors: q_creditors,
     });
@@ -791,10 +831,10 @@ export function createAdminApp(env = {}) {
 
   // Trang quản trị: chưa đăng nhập thì chuyển về trang đăng nhập; sai vai trò thì về trang chủ của vai trò đó. Trả null = cho phép phục vụ file tĩnh.
   const gate = req => {
-    if (req.path === '/') return req.user ? HOME[req.user.role] : '/dang-nhap.html';
+    if (req.path === '/') return req.user ? HOME[req.user.role] : '/dang-nhap';
     const page = PAGES[req.path.replace(/(\.html)?$/, '.html')]; // gõ /ban-hang hay /ban-hang.html đều bị kiểm tra
     if (page) {
-      if (!req.user) return '/dang-nhap.html';
+      if (!req.user) return '/dang-nhap';
       if (!page.includes(req.user.role)) return HOME[req.user.role];
     }
     return null;

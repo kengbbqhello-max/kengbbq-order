@@ -64,14 +64,15 @@
   <p style="text-align:right"><button type="button" id="catClose">Đóng</button></p>
 </dialog>
 <script type="module">
-import { $, api, vnd, esc, toast, safe, initPage, refreshAlerts, enableBulkDelete, catThumb } from '/app.js';
+import { $, api, vnd, esc, toast, safe, initPage, refreshAlerts, enableBulkDelete, catThumb, norm } from '/app.js';
 const me = await initPage();
 const canEdit = ['admin', 'kho'].includes(me.role);
 if (canEdit) document.querySelectorAll('.editor').forEach(el => (el.hidden = false));
-let list = [], editing = null, cats = [];
-const catOf = id => cats.find(c => c.id === id)?.name;
+let allProducts = [], list = [], editing = null, cats = [], catMap = new Map();
+const catOf = id => catMap.get(id);
 async function loadCats() {
   cats = await api('/api/categories');
+  catMap = new Map(cats.map(c => [c.id, c.name]));
   const keep = $('#cat').value;
   $('#cat').innerHTML = '<option value="">Tất cả</option><option value="0">Chưa phân loại</option>' + cats.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
   $('#cat').value = keep;
@@ -88,25 +89,39 @@ async function createCat(name) {
 }
 
 let canMove = false;
-const load = safe(async () => {
-  list = await api(`/api/products?q=${encodeURIComponent($('#q').value)}&all=${$('#all').checked ? 1 : 0}&low=${$('#low').checked ? 1 : 0}&category=${$('#cat').value}`);
-  // Chỉ cho sắp xếp khi đang xem đủ sản phẩm của phân loại (không tìm kiếm, không lọc tồn min).
-  canMove = canEdit && !$('#q').value.trim() && !$('#low').checked;
+function renderList() {
+  const q = norm($('#q').value), showAll = $('#all').checked, onlyLow = $('#low').checked, catVal = $('#cat').value;
+  list = allProducts.filter(p => {
+    if (!showAll && !p.active) return false;
+    if (onlyLow && p.stock > p.low_stock) return false;
+    if (catVal === '0' && p.category_id != null) return false;
+    if (catVal && catVal !== '0' && String(p.category_id) !== catVal) return false;
+    if (q && !p._s.includes(q)) return false;
+    return true;
+  });
+  canMove = canEdit && !q && !onlyLow;
   $('#sortHint').hidden = !canMove;
   if (!list.length) { $('#list').innerHTML = '<tr><td colspan="8" class="empty">Không có sản phẩm</td></tr>'; return; }
-  const group = id => list.filter(x => x.category_id === id);
+  const groups = new Map();
+  for (const p of list) { const g = groups.get(p.category_id); if (g) g.push(p); else groups.set(p.category_id, [p]); }
   let prevCat;
   $('#list').innerHTML = list.map(p => {
-    const g = group(p.category_id), i = g.indexOf(p);
-    const head = p.category_id !== prevCat ? `<tr class="group"><td colspan="8"><div class="pname">${catThumb(p.category_id ? catOf(p.category_id) : '', 'lg')}<span>${p.category_id ? esc(catOf(p.category_id)) : 'Chưa phân loại'} <span class="muted">· ${g.length} sản phẩm</span></span></div></td></tr>` : '';
+    const g = groups.get(p.category_id), i = g.indexOf(p);
+    const cname = p.category_id ? catOf(p.category_id) : '';
+    const head = p.category_id !== prevCat ? `<tr class="group"><td colspan="8"><div class="pname">${catThumb(cname || '', 'lg')}<span>${cname ? esc(cname) : 'Chưa phân loại'} <span class="muted">· ${g.length} sản phẩm</span></span></div></td></tr>` : '';
     prevCat = p.category_id;
     return head + `<tr class="${p.stock <= p.low_stock && p.active ? 'low' : ''}" style="${p.active ? '' : 'opacity:.5'}"><td>${esc(p.sku)}</td><td>${esc(p.barcode || '')}</td>
-    <td><div class="pname">${catThumb(p.category_id ? catOf(p.category_id) : '', 'sm')}<span>${esc(p.name)} <span class="muted">/ ${esc(p.unit)}</span>${p.active ? '' : ' <span class="badge">Ngừng bán</span>'}${p.market_price ? ' <span class="badge warn" title="Giá theo thời giá">Thời giá</span>' : ''}</span></div></td>
+    <td><div class="pname">${catThumb(cname || '', 'sm')}<span>${esc(p.name)} <span class="muted">/ ${esc(p.unit)}</span>${p.active ? '' : ' <span class="badge">Ngừng bán</span>'}${p.market_price ? ' <span class="badge warn" title="Giá theo thời giá">Thời giá</span>' : ''}</span></div></td>
     <td class="num">${p.market_price ? '<span class="muted">~</span> ' : ''}${vnd(p.price)}</td>${canEdit ? `<td class="num">${p.market_price ? '<span class="muted">~</span> ' : ''}${vnd(p.cost)}</td>` : ''}
     <td class="num ${p.stock <= p.low_stock ? 'minus' : ''}">${p.stock === 0 ? '<span class="badge bad">Hết hàng</span>' : p.stock <= p.low_stock ? '⚠ ' + qtyf(p.stock) : qtyf(p.stock)}</td><td class="num muted">${qtyf(p.low_stock)}</td>
     <td style="white-space:nowrap">${canMove ? `<span class="mv"><button class="sm" data-mv="-1" data-id="${p.id}" aria-label="Đưa ${esc(p.name)} lên" ${i ? '' : 'disabled'}>▲</button><button class="sm" data-mv="1" data-id="${p.id}" aria-label="Đưa ${esc(p.name)} xuống" ${i < g.length - 1 ? '' : 'disabled'}>▼</button></span> ` : ''}
-      ${canEdit ? `<button class="sm" data-edit="${p.id}">Sửa</button> <a class="sm" href="/in-tem.html?sku=${encodeURIComponent(p.sku)}">In tem</a>` : ''}</td></tr>`;
+      ${canEdit ? `<button class="sm" data-edit="${p.id}">Sửa</button> <a class="sm" href="/in-tem?sku=${encodeURIComponent(p.sku)}">In tem</a>` : ''}</td></tr>`;
   }).join('');
+}
+const load = safe(async () => {
+  const rows = await api('/api/products?all=1');
+  allProducts = rows.map(p => ({ ...p, _s: norm(`${p.name} ${p.sku} ${p.barcode ?? ''}`) }));
+  renderList();
 });
 
 // Đổi chỗ 1 sản phẩm với sản phẩm kề trong cùng phân loại, lưu thứ tự cả nhóm.
@@ -145,8 +160,8 @@ $('#list').onclick = e => {
   if (d.edit) openForm(list.find(p => p.id == d.edit));
   if (d.mv) move(Number(d.id), Number(d.mv));
 };
-let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
-$('#all').onchange = $('#low').onchange = $('#cat').onchange = load;
+let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(renderList, 60); };
+$('#all').onchange = $('#low').onchange = $('#cat').onchange = renderList;
 $('#newCat').onclick = safe(async () => {
   const name = prompt('Tên phân loại mới:'); if (!name?.trim()) return;
   $('#pcat').value = (await createCat(name.trim())).id;
@@ -170,9 +185,9 @@ $('#catList').onclick = safe(async e => {
   } else return;
   await loadCats(); load();
 });
-await loadCats();
 if (new URLSearchParams(location.search).get('low') === '1') $('#low').checked = true;
-load();
+await Promise.all([loadCats(), load()]);
+renderList();
 
 // Xóa từng cái / hàng loạt (admin): sản phẩm chưa có lịch sử, và phân loại.
 enableBulkDelete({ tbody: '#list', idOf: tr => tr.querySelector('[data-edit]')?.dataset.edit, nameOf: tr => tr.cells[3]?.innerText.split('\n')[0],

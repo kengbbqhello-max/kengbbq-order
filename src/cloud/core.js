@@ -61,11 +61,15 @@ export async function buildLines(db, items, maxQty = 999, { staffPrice = false }
     qty.set(id, r3((qty.get(id) || 0) + dec(i.qty, 'Số lượng', 0.1, maxQty)));
     if (staffPrice && i.price !== undefined && i.price !== null && i.price !== '' && !price.has(id)) price.set(id, int(i.price, 'Đơn giá', 0, 1e12));
   }
+  const ids = [...qty.keys()];
+  const prods = await db.all('SELECT id, name, sku, price, cost, stock, market_price FROM products WHERE id = ANY(?::int[]) AND active = 1', ids);
+  const pMap = new Map(prods.map(p => [p.id, p]));
   let total = 0;
   const lines = [];
   for (const [id, q] of qty) {
-    const p = await db.get('SELECT id, name, sku, price, cost, stock, market_price FROM products WHERE id = ? AND active = 1', id);
-    if (!p) throw new HttpError(400, 'Có sản phẩm không còn bán, vui lòng tải lại trang');
+    const p0 = pMap.get(id);
+    if (!p0) throw new HttpError(400, 'Có sản phẩm không còn bán, vui lòng tải lại trang');
+    const p = { ...p0 };
     if (p.market_price && price.has(id)) p.price = price.get(id);
     total += Math.round(p.price * q); // tiền từng dòng làm tròn đến đồng
     lines.push({ ...p, qty: q });
@@ -79,8 +83,12 @@ export async function insertOrder(db, { channel, status, lines, total, paid = 0,
     crypto.randomUUID(), channel, status, customerId, customer.name ?? '', customer.phone ?? '', customer.address ?? '', customer.note ?? '',
     total, paid, userId, userId);
   await db.run('UPDATE orders SET code = ? WHERE id = ?', 'DH' + String(id).padStart(6, '0'), id);
-  for (const l of lines)
-    await db.run('INSERT INTO order_items (order_id, product_id, name, sku, price, cost, qty) VALUES (?,?,?,?,?,?,?)', id, l.id, l.name, l.sku, l.price, l.cost, l.qty);
+  if (lines.length) {
+    await db.run(`INSERT INTO order_items (order_id, product_id, name, sku, price, cost, qty)
+      SELECT ?, u.pid, u.nm, u.sku, u.pr, u.co, u.q
+      FROM unnest(?::int[], ?::text[], ?::text[], ?::bigint[], ?::bigint[], ?::double precision[]) AS u(pid, nm, sku, pr, co, q)`,
+      id, lines.map(l => l.id), lines.map(l => l.name), lines.map(l => l.sku), lines.map(l => l.price), lines.map(l => l.cost), lines.map(l => l.qty));
+  }
   return id;
 }
 

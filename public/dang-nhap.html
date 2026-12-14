@@ -25,12 +25,17 @@
 </section>
 <script type="module">
 import { $, api, toast } from '/app.js';
+sessionStorage.removeItem('me:v1');
 Object.keys(localStorage).filter(k => k.startsWith('swr:')).forEach(k => localStorage.removeItem(k)); // đăng xuất thì bỏ số liệu đã nhớ
+fetch('/api/auth/me').then(r => r.ok ? r.json() : null).then(d => {
+  if (d?.home) { try { sessionStorage.setItem('me:v1', JSON.stringify(d)); } catch {} location.replace(d.home.replace(/\.html$/, '')); }
+}).catch(() => {});
 $('#f').onsubmit = async e => {
   e.preventDefault();
   try {
     const r = await api('/api/auth/login', { method: 'POST', body: { username: $('#u').value, password: $('#p').value } });
-    location.href = r.home;
+    try { sessionStorage.setItem('me:v1', JSON.stringify(r)); } catch {}
+    location.href = r.home.replace(/\.html$/, '');
   } catch (err) { toast(err.message, true); }
 };
 </script>

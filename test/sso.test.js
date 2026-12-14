@@ -20,7 +20,7 @@ test('Kho Tổng (cloud): /sso tạo phiên admin và chuyển vào dashboard', 
   try {
     const go = code => env.fetch(env.base + '/sso?code=' + encodeURIComponent(code), { redirect: 'manual' });
     const code = signSso('test-secret', 'kho'), r = await go(code);
-    assert.equal(r.status, 302); assert.equal(r.headers.get('location'), '/dashboard.html');
+    assert.equal(r.status, 302); assert.equal(r.headers.get('location'), '/dashboard');
     const cookie = r.headers.get('set-cookie').split(';')[0];
     const me = await env.fetch(env.base + '/api/auth/me', { headers: { Cookie: cookie } });
     assert.equal(me.status, 200); assert.equal((await me.json()).user.role, 'admin');

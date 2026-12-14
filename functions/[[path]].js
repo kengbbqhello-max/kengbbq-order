@@ -1,16 +1,21 @@
-// Cloudflare Pages Functions: mọi yêu cầu /api/* và các trang cần đăng nhập đi qua đây (xem build.mjs → _routes.json).
-// Biến môi trường (đặt trên Cloudflare, KHÔNG để trong code): APP_MODE = admin | shop, DATABASE_URL (bí mật), SHOP_URL, SHOP_NAME, STORE_PHONE.
+// Cloudflare Pages Functions: mọi yêu cầu /api/*, /internal/*, /sso đi qua đây (xem build.mjs → _routes.json).
 import { handle } from '../src/cloud/handler.js';
 import { connectPostgres, readCache } from '../src/cloud/pg.js';
 
 export async function onRequest({ request, env, waitUntil }) {
-  // Ưu tiên Hyperdrive (kết nối ổn định, có mã hóa tới Supabase); không có thì dùng DATABASE_URL trực tiếp.
   const url = env.HYPERDRIVE?.connectionString || env.DATABASE_URL;
   if (!url) return Response.json({ error: 'Chưa cấu hình kết nối database (Hyperdrive hoặc DATABASE_URL)' }, { status: 500 });
-  const { db: raw, close } = connectPostgres(url, { ssl: !env.HYPERDRIVE }), db = request.method === 'GET' ? readCache(raw) : raw;
+  const t0 = performance.now();
+  const { db: raw, stats, close } = connectPostgres(url, { ssl: !env.HYPERDRIVE, max: 4 });
+  const db = request.method === 'GET' ? readCache(raw) : raw;
   try {
-    return await handle(request, { env, db, assets: r => env.ASSETS.fetch(r) });
+    const res = await handle(request, { env, db, assets: r => env.ASSETS.fetch(r), waitUntil });
+    const tot = performance.now() - t0;
+    const h = new Headers(res.headers);
+    h.set('Server-Timing', `db;dur=${stats.ms.toFixed(1)};desc="${stats.q}q", tot;dur=${tot.toFixed(1)}`);
+    if (tot > 800 || res.status >= 500) console.log(JSON.stringify({ app: env.APP_MODE === 'shop' ? 'order' : 'tongkho', m: request.method, p: new URL(request.url).pathname, s: res.status, tot: Math.round(tot), dbMs: Math.round(stats.ms), dbQ: stats.q }));
+    return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
   } finally {
-    waitUntil(close()); // đóng kết nối sau khi đã trả lời khách
+    waitUntil(close());
   }
 }

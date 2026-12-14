@@ -174,7 +174,11 @@ export function registerDeleteRoutes(app, need, adminOnly) {
   // Tải bản sao lưu toàn bộ dữ liệu (JSON), không gồm mật khẩu và phiên đăng nhập. Supabase Free không tự sao lưu.
   app.get('/api/admin/export', adminOnly, async (req, res) => {
     const out = { xuat_luc: new Date().toISOString(), tables: {} };
-    for (const t of EXPORT_TABLES) out.tables[t] = await req.db.all(`SELECT * FROM ${t} ORDER BY id`);
+    for (let i = 0; i < EXPORT_TABLES.length; i += 4) {
+      await Promise.all(EXPORT_TABLES.slice(i, i + 4).map(async t => {
+        out.tables[t] = await req.db.all(`SELECT * FROM ${t} ORDER BY id`);
+      }));
+    }
     for (const u of out.tables.users) delete u.password_hash;
     res.set('content-disposition', `attachment; filename="sao-luu-keng-bbq-${new Date().toISOString().slice(0, 10)}.json"`).json(out);
   });

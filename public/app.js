@@ -1,8 +1,9 @@
 // Hàm dùng chung cho mọi trang.
-import { scan } from '/scanner.js';
 import { catImgUrl } from '/anh-pl.js';
 import { ic, gi } from '/icons.js'; // bộ icon kính V10; cũng tự đổi emoji còn sót thành icon
 export { ic, gi };
+let scanMod = null;
+const loadScan = async () => (scanMod ??= (await import('/scanner.js')).scan);
 export const $ = s => document.querySelector(s);
 // Số lượng hàng (kg lẻ): hiện kiểu Việt Nam, tối đa 1 chữ số sau dấu phẩy (1,5). numq đọc ô nhập "1,5" hoặc "1.5", làm tròn 1 chữ số.
 // shortcut: gắn vào globalThis để mọi trang dùng ngay trong template mà không phải sửa danh sách import, đổi sang import nếu có thêm nhiều trang.
@@ -48,61 +49,102 @@ export async function api(path, { method = 'GET', body } = {}) {
     method, headers: body ? { 'Content-Type': 'application/json' } : {},
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (res.status === 401 && !path.startsWith('/api/public') && !path.startsWith('/api/auth/login')) { location.href = '/dang-nhap.html'; throw new Error('Vui lòng đăng nhập'); }
+  if (res.status === 401 && !path.startsWith('/api/public') && !path.startsWith('/api/auth/login')) { sessionStorage.removeItem('me:v1'); location.href = '/dang-nhap'; throw new Error('Vui lòng đăng nhập'); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'Có lỗi xảy ra');
   return data;
 }
 
 export function toast(msg, isError = false) {
-  if (scan.say) { if (scan.collect) scan.collect.push([msg, !isError]); else scan.say(msg, !isError); } // đang mở màn quét: hiện trên đó
+  if (scanMod?.say) { if (scanMod.collect) scanMod.collect.push([msg, !isError]); else scanMod.say(msg, !isError); } // đang mở màn quét: hiện trên đó
   let t = $('#toast');
   if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); document.body.append(t); }
   t.textContent = msg; t.className = isError ? 'err' : ''; t.style.display = 'block';
   clearTimeout(t._h); t._h = setTimeout(() => (t.style.display = 'none'), isError ? 5000 : 2500);
 }
 
-// Chạy fn, báo lỗi bằng toast thay vì để lỗi im lặng.
-export const safe = fn => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message, true); } };
+// Chạy fn, chống bấm đúp khi đang xử lý và báo lỗi bằng toast.
+export const safe = fn => {
+  let busy = false;
+  return async (...a) => {
+    const ev = a[0], isEvent = ev && typeof ev === 'object' && ('currentTarget' in ev || 'target' in ev);
+    if (isEvent && ev.type === 'submit' && typeof ev.preventDefault === 'function') ev.preventDefault();
+    if (busy) return;
+    busy = true;
+    const btn = isEvent ? (ev.submitter || ev.currentTarget?.querySelector?.('button[type="submit"],button.primary') || (ev.currentTarget?.tagName === 'BUTTON' ? ev.currentTarget : null)) : null;
+    if (btn) btn.disabled = true;
+    try { return await fn(...a); }
+    catch (e) { toast(e.message, true); }
+    finally { busy = false; if (btn) btn.disabled = false; }
+  };
+};
 
 const MENU = [
-  ['/dashboard.html', 'chart', 'Dashboard', ['admin']],
-  ['/ban-hang.html', 'receipt', 'Bán tại quầy', ['admin', 'kho', 'nhan_vien']],
-  ['/don-hang.html', 'box', 'Đơn hàng', ['admin', 'kho', 'nhan_vien']],
-  ['/san-pham.html', 'meat', 'Sản phẩm', ['admin', 'kho', 'nhan_vien']],
-  ['/nhap-hang.html', 'inbox', 'Nhập hàng', ['admin', 'kho']],
-  ['/kho.html', 'store', 'Kho', ['admin', 'kho']],
-  ['/ton-kho.html', 'clipboard', 'Tồn kho tổng', ['admin', 'kho']],
-  ['/nhap-file.html', 'upload', 'Nhập xuất dữ liệu', ['kho']], // admin vào qua mục trên (cùng trang, 2 thẻ)
-  ['/khach-hang.html', 'contact', 'Khách hàng', ['admin', 'kho', 'nhan_vien']],
-  ['/nha-cung-cap.html', 'truck', 'Nhà cung cấp', ['admin', 'kho']],
-  ['/in-tem.html', 'tag', 'In tem', ['admin', 'kho']],
-  ['/qr-cua-hang.html', 'phone', 'QR đặt hàng', ['admin', 'kho', 'nhan_vien']],
-  ['/xuat-du-lieu.html', 'upload', 'Nhập xuất dữ liệu', ['admin', 'kho']],
-  ['/nguoi-dung.html', 'users', 'Tài khoản', ['admin']],
+  ['/dashboard', 'chart', 'Dashboard', ['admin']],
+  ['/ban-hang', 'receipt', 'Bán tại quầy', ['admin', 'kho', 'nhan_vien']],
+  ['/don-hang', 'box', 'Đơn hàng', ['admin', 'kho', 'nhan_vien']],
+  ['/san-pham', 'meat', 'Sản phẩm', ['admin', 'kho', 'nhan_vien']],
+  ['/nhap-hang', 'inbox', 'Nhập hàng', ['admin', 'kho']],
+  ['/kho', 'store', 'Kho', ['admin', 'kho']],
+  ['/ton-kho', 'clipboard', 'Tồn kho tổng', ['admin', 'kho']],
+  ['/nhap-file', 'upload', 'Nhập xuất dữ liệu', ['kho']], // admin vào qua mục trên (cùng trang, 2 thẻ)
+  ['/khach-hang', 'contact', 'Khách hàng', ['admin', 'kho', 'nhan_vien']],
+  ['/nha-cung-cap', 'truck', 'Nhà cung cấp', ['admin', 'kho']],
+  ['/in-tem', 'tag', 'In tem', ['admin', 'kho']],
+  ['/qr-cua-hang', 'phone', 'QR đặt hàng', ['admin', 'kho', 'nhan_vien']],
+  ['/xuat-du-lieu', 'upload', 'Nhập xuất dữ liệu', ['admin', 'kho']],
+  ['/nguoi-dung', 'users', 'Tài khoản', ['admin']],
 ];
+const PAGE_ROLES = {
+  '/ban-hang': ['admin', 'kho', 'nhan_vien'], '/don-hang': ['admin', 'kho', 'nhan_vien'], '/san-pham': ['admin', 'kho', 'nhan_vien'],
+  '/nhap-hang': ['admin', 'kho'], '/kho': ['admin', 'kho'], '/in-tem': ['admin', 'kho'], '/dashboard': ['admin'], '/nguoi-dung': ['admin'],
+  '/qr-cua-hang': ['admin', 'kho', 'nhan_vien'], '/xuat-du-lieu': ['admin', 'kho'], '/ton-kho': ['admin', 'kho'], '/nhap-file': ['admin', 'kho'],
+  '/khach-hang': ['admin', 'kho', 'nhan_vien'], '/nha-cung-cap': ['admin', 'kho'],
+};
+const HOME_PAGE = { admin: '/dashboard', kho: '/san-pham', nhan_vien: '/ban-hang' };
 export const BRAND = 'TỔNG KHO';
 const brandHtml = `<a class="brand" href="/"><img src="/logo.png" alt="Logo Kẻng BBQ"><span><b>${BRAND}</b><small>Kẻng BBQ · Hệ thống lẩu nướng</small></span></a>`;
-const initials = n => String(n || '?').trim().split(/s+/).slice(-1)[0][0]?.toUpperCase() || '?';
+const initials = n => String(n || '?').trim().split(/\s+/).slice(-1)[0][0]?.toUpperCase() || '?';
 
-// Vẽ khung trang theo quyền: máy tính = thanh bên; điện thoại = thanh trên + 4 tab dưới + nút "Thêm" mở toàn bộ menu.
+// Vẽ khung trang theo quyền: đọc sessionStorage('me:v1') tức thì (0ms), xác thực lại ngầm với /api/auth/me.
 export async function initPage() {
-  const { user } = await api('/api/auth/me');
+  const curPath = location.pathname.replace(/\.html$/, '') || '/';
+  let cached = null;
+  try { cached = JSON.parse(sessionStorage.getItem('me:v1') || 'null'); } catch {}
+  const checkRole = u => {
+    const allowed = PAGE_ROLES[curPath];
+    if (allowed && !allowed.includes(u.role)) { location.replace(HOME_PAGE[u.role] || '/dang-nhap'); return false; }
+    return true;
+  };
+  let user;
+  if (cached?.user) {
+    user = cached.user;
+    if (!checkRole(user)) return user;
+    api('/api/auth/me').then(fresh => {
+      try { sessionStorage.setItem('me:v1', JSON.stringify(fresh)); } catch {}
+      if (!fresh?.user || fresh.user.id !== user.id || fresh.user.role !== user.role) location.reload();
+    }).catch(() => {});
+  } else {
+    const fresh = await api('/api/auth/me');
+    try { sessionStorage.setItem('me:v1', JSON.stringify(fresh)); } catch {}
+    user = fresh.user;
+    if (!checkRole(user)) return user;
+  }
   const items = MENU.filter(m => m[3].includes(user.role));
-  const link = ([href, ic, label]) => `<a href="${href}" class="${location.pathname === href || (href === '/xuat-du-lieu.html' && location.pathname === '/nhap-file.html') ? 'on' : ''}"><span class="ic">${gi(ic)}</span><span class="lbl">${label}</span></a>`;
-  const tabs = items.slice(0, 4), inTabs = tabs.some(m => m[0] === location.pathname);
+  const link = ([href, ic, label]) => `<a href="${href}" class="${curPath === href || (href === '/xuat-du-lieu' && curPath === '/nhap-file') ? 'on' : ''}"><span class="ic">${gi(ic)}</span><span class="lbl">${label}</span></a>`;
+  const tabs = items.slice(0, 4), inTabs = tabs.some(m => m[0] === curPath);
 
   const side = document.createElement('aside');
   side.className = 'side';
   side.innerHTML = `${brandHtml}
     <nav aria-label="Menu chính">${items.map(link).join('')}</nav>
-    <a class="alert" id="stockAlert" href="/san-pham.html?low=1" hidden></a>
+    <a class="alert" id="stockAlert" href="/san-pham?low=1" hidden></a>
     <div class="me"><span class="av" aria-hidden="true">${esc(initials(user.full_name))}</span><div><b>${esc(user.full_name)}</b>${ROLE[user.role]}</div>
       <div class="btns"><button class="sm" data-pw>Đổi mật khẩu</button><button class="sm" data-logout>Đăng xuất</button></div></div>`;
 
   const top = document.createElement('header');
   top.className = 'topbar';
-  top.innerHTML = `${brandHtml}<a class="icon-btn" href="/san-pham.html?low=1" style="margin-left:auto" aria-label="Cảnh báo hết hàng">${ic('bell')}<span class="dot" id="bellCount" hidden></span></a>`;
+  top.innerHTML = `${brandHtml}<a class="icon-btn" href="/san-pham?low=1" style="margin-left:auto" aria-label="Cảnh báo hết hàng">${ic('bell')}<span class="dot" id="bellCount" hidden></span></a>`;
 
   const bar = document.createElement('nav');
   bar.className = 'tabbar'; bar.setAttribute('aria-label', 'Menu nhanh');
@@ -123,20 +165,27 @@ export async function initPage() {
     const t = e.target.closest('[data-pw],[data-logout],[data-more],[data-close]'); if (!t) return;
     if (t.hasAttribute('data-more')) return sheet.showModal();
     if (t.hasAttribute('data-close')) return sheet.close();
-    if (t.hasAttribute('data-logout')) { await api('/api/auth/logout', { method: 'POST' }); location.href = '/dang-nhap.html'; return; }
+    if (t.hasAttribute('data-logout')) { sessionStorage.removeItem('me:v1'); sessionStorage.removeItem('alerts:v1'); await api('/api/auth/logout', { method: 'POST' }); location.href = '/dang-nhap'; return; }
     const old_password = prompt('Mật khẩu hiện tại:'); if (!old_password) return;
     const new_password = prompt('Mật khẩu mới (tối thiểu 6 ký tự):'); if (!new_password) return;
     await api('/api/auth/password', { method: 'POST', body: { old_password, new_password } });
     toast('Đã đổi mật khẩu');
   }));
-  refreshAlerts(); setInterval(refreshAlerts, 60000);
+  refreshAlerts(false); setInterval(() => { if (!document.hidden) refreshAlerts(true); }, 60000);
   return user;
 }
 
-// Cảnh báo hết hàng: số mặt hàng có tồn ≤ tồn tối thiểu.
-export async function refreshAlerts() {
+// Cảnh báo hết hàng: nhớ 30s trong sessionStorage để chuyển tab không gọi lại API thừa.
+export async function refreshAlerts(force = true) {
   const el = $('#stockAlert'); if (!el) return;
-  const list = await api('/api/stock-alerts').catch(() => []);
+  let list = null;
+  if (!force) {
+    try { const c = JSON.parse(sessionStorage.getItem('alerts:v1') || 'null'); if (c && Date.now() - c.t < 30_000) list = c.d; } catch {}
+  }
+  if (!list) {
+    list = await api('/api/stock-alerts').catch(() => []);
+    try { sessionStorage.setItem('alerts:v1', JSON.stringify({ t: Date.now(), d: list })); } catch {}
+  }
   el.hidden = !list.length;
   const bell = $('#bellCount'); if (bell) { bell.hidden = !list.length; bell.textContent = list.length; }
   const out = list.filter(p => p.stock === 0).length;
@@ -173,14 +222,15 @@ export function productSearch(input, onPick, { keep = false } = {}) {
   const show = async () => {
     const q = input.value.trim();
     if (!q) { list.hidden = true; return; }
-    found = await api('/api/products?q=' + encodeURIComponent(q)).catch(() => []);
+    if (!cache.list.length) await refreshCache(); else if (Date.now() - cache.at > 15_000) refreshCache();
+    found = matchProducts(cache.list, q);
     const cm = await catNames();
     if (input.value.trim() !== q) return; // đã gõ tiếp
     list.hidden = !found.length;
     list.innerHTML = found.slice(0, 12).map(p => `<button type="button" data-pick="${p.id}"><span style="display:flex;align-items:center;gap:8px">${catThumb(cm.get(p.category_id), 'sm')}<span>${esc(p.name)} <span class="muted">${esc(p.sku)}</span></span></span><span class="muted" style="white-space:nowrap">${vnd(p.price)} · tồn ${p.stock} ${esc(p.unit)}</span></button>`).join('');
   };
   const pick = p => { clearTimeout(timer); picked = p; input.value = keep ? label(p) : ''; list.hidden = true; onPick(p); input.focus(); };
-  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(show, 200); });
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(show, 60); });
   list.onclick = e => { const p = found.find(x => x.id === Number(e.target.closest('[data-pick]')?.dataset.pick)); if (p) pick(p); };
   // Phím mũi tên ↓ ↑ để đi qua gợi ý, Enter để chọn, Esc để đóng.
   const btns = () => [...list.querySelectorAll('button')];
@@ -214,8 +264,8 @@ export const matchProducts = (products, value) => {
 // ---------- quét mã bằng camera (chi tiết ở /scanner.js) ----------
 const DEBUG = new URLSearchParams(location.search).get('debug') === '1'; // ?debug=1: hiện thời gian đọc / tra mã
 
-// Quét 1 mã rồi đóng. Trả về chuỗi mã (hoặc null nếu đóng).
-export const scanCode = () => scan({ debug: DEBUG });
+// Quét 1 mã rồi đóng. Trả về chuỗi mã (hoặc null nếu đóng). Tải /scanner.js lười khi bấm nút.
+export const scanCode = async () => (await loadScan())({ debug: DEBUG });
 
 // Danh sách sản phẩm giữ sẵn trong máy để tra mã tức thì (không chờ server). Tự làm mới ngầm sau 15 giây.
 let cache = { list: [], at: 0, busy: null };
@@ -250,6 +300,7 @@ export function addProductScan(input, onPick) {
   const b = wrapScanButton(input);
   b.onclick = safe(async () => {
     refreshCache(); // làm mới ngầm ngay khi mở camera
+    const scan = await loadScan();
     await scan({ continuous: true, debug: DEBUG, onCode: async code => {
       const p = await lookupFast(code);
       if (!p) return { ok: false, text: `Không có sản phẩm mã ${code}` };

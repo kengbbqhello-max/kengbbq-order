@@ -40,13 +40,14 @@
 </dialog>
 
 <script type="module">
-import { $, api, vnd, esc, time, toast, safe, initPage, payBadge, enableBulkDelete } from '/app.js';
+import { $, api, vnd, esc, time, toast, safe, initPage, payBadge, enableBulkDelete, norm } from '/app.js';
 const me = await initPage();
 const params = new URLSearchParams(location.search);
-let list = [], cur = null, editing = null;
+let allList = [], list = [], cur = null, editing = null;
 
-const load = safe(async () => {
-  list = await api('/api/suppliers?q=' + encodeURIComponent($('#q').value));
+function renderList() {
+  const q = norm($('#q').value);
+  list = q ? allList.filter(s => s._s.includes(q)) : allList;
   const rows = $('#onlyDebt').checked ? list.filter(s => s.debt > 0) : list;
   const sum = list.reduce((s, x) => s + x.debt, 0);
   $('#sumDebt').innerHTML = `${list.length} nhà cung cấp · tổng nợ phải trả: <b class="${sum ? 'debt' : ''}">${vnd(sum)}</b>`;
@@ -54,6 +55,11 @@ const load = safe(async () => {
       ${s.active ? '' : ' <span class="badge">Ngừng giao dịch</span>'}<div class="muted">${esc(s.phone || '')}</div></td><td class="num">${s.purchases}</td>
       <td class="num ${s.debt ? 'debt' : 'muted'}">${vnd(s.debt)}</td></tr>`).join('')
     || '<tr><td colspan="3" class="empty">Chưa có nhà cung cấp</td></tr>';
+}
+const load = safe(async () => {
+  const rows = await api('/api/suppliers');
+  allList = rows.map(s => ({ ...s, _s: norm(`${s.name} ${s.phone || ''}`) }));
+  renderList();
 });
 
 const open = safe(async id => {
@@ -64,7 +70,7 @@ const open = safe(async id => {
     <div style="padding:12px 14px;border:1px solid var(--line);border-radius:12px"><span class="muted">Nợ phải trả nhà cung cấp</span>
       <div class="big ${s.debt ? 'debt' : ''}">${vnd(s.debt)}</div></div>
     <div class="acts">
-      <a class="btn primary" href="/nhap-hang.html?supplier=${s.id}">📥 Tạo đơn nhập hàng</a>
+      <a class="btn primary" href="/nhap-hang?supplier=${s.id}">📥 Tạo đơn nhập hàng</a>
       <button id="editBtn">✏️ Sửa thông tin</button>
     </div>
     ${s.debt ? `<form id="payForm" class="row card" style="background:var(--brown-50)">
@@ -117,7 +123,7 @@ $('#addBtn').onclick = () => openForm(null);
 $('#detail').addEventListener('click', e => {
   if (e.target.id === 'editBtn') return openForm(cur);
   const p = e.target.closest('[data-purchase]')?.dataset.purchase;
-  if (p) location.href = '/nhap-hang.html?id=' + p;
+  if (p) location.href = '/nhap-hang?id=' + p;
 });
 $('#detail').addEventListener('submit', safe(async e => {
   if (e.target.id !== 'payForm') return;
@@ -126,8 +132,8 @@ $('#detail').addEventListener('submit', safe(async e => {
   toast('Đã ghi nhận trả tiền NCC'); open(cur.id);
 }));
 $('#list').onclick = e => { const id = e.target.closest('tr[data-id]')?.dataset.id; if (id) open(id); };
-let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
-$('#onlyDebt').onchange = load;
+let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(renderList, 60); };
+$('#onlyDebt').onchange = renderList;
 
 load();
 if (params.get('id')) open(params.get('id'));

@@ -19,13 +19,13 @@
 </head>
 <body>
 <main>
-  <div class="page-head"><h1>Nhập hàng</h1><a class="btn" href="/kho.html">Kiểm kho, báo hủy, lịch sử kho →</a></div>
+  <div class="page-head"><h1>Nhập hàng</h1><a class="btn" href="/kho">Kiểm kho, báo hủy, lịch sử kho →</a></div>
   <div class="grid2" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)">
     <form class="card" id="inForm">
       <h2>Đơn nhập hàng</h2>
       <div class="row">
         <div style="flex:2"><label for="supplierId">Nhà cung cấp</label><select id="supplierId"><option value="">— Không chọn (nhập lẻ) —</option></select></div>
-        <div style="flex:0 0 auto"><a class="btn" href="/nha-cung-cap.html?new=1">+ NCC mới</a></div>
+        <div style="flex:0 0 auto"><a class="btn" href="/nha-cung-cap?new=1">+ NCC mới</a></div>
       </div>
       <p style="margin-top:12px"><label for="inScan">Thêm sản phẩm: quét mã vạch (máy quét hoặc 📷 camera), hoặc gõ tên / SKU rồi bấm chọn</label>
       <input id="inScan" autocomplete="off" placeholder="VD: ba chỉ, SP001, 893…"></p>
@@ -131,7 +131,7 @@ $('#inForm').onsubmit = safe(async e => {
     lines.clear(); render(); $('#inNote').value = ''; $('#shipFee').value = 0; totals();
     toast(`Đã lưu đơn nhập ${r.code}, tổng ${vnd(r.total)}`); loadRecent(); refreshAlerts();
     $('#inResult').innerHTML = `<p><b>Đơn ${esc(r.code)}</b> · ${payBadge(r.total, r.paid)} · lô vừa nhập:</p>` + r.lots.map(l => { const p = items.find(x => x.p.id === l.product_id)?.p;
-      return `<p>${esc(p?.name)} · <code>${esc(l.lot_sku)}</code> · +${qtyf(l.qty)} <a class="btn sm" href="/in-tem.html?lot=${encodeURIComponent(l.lot_sku)}&n=${Math.ceil(l.qty)}">In ${Math.ceil(l.qty)} tem</a></p>`; }).join('');
+      return `<p>${esc(p?.name)} · <code>${esc(l.lot_sku)}</code> · +${qtyf(l.qty)} <a class="btn sm" href="/in-tem?lot=${encodeURIComponent(l.lot_sku)}&n=${Math.ceil(l.qty)}">In ${Math.ceil(l.qty)} tem</a></p>`; }).join('');
   } finally { $('#save').disabled = false; }
 });
 

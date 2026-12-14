@@ -53,19 +53,19 @@ test('toàn bộ luồng: phân quyền, lô nhập, bán quầy, khách đặt 
   assert.equal((await call('/api/users', { cookie: kho })).status, 403, 'quản lý kho không tạo / xem tài khoản');
   assert.equal((await call('/api/orders')).status, 401);
   assert.equal((await call('/api/stock-moves', { cookie: nv })).status, 403);
-  assert.equal((await call('/dashboard.html')).location, '/dang-nhap.html');
-  assert.equal((await call('/dashboard.html', { cookie: nv })).location, '/ban-hang.html');
-  assert.equal((await call('/nhap-hang.html', { cookie: nv })).location, '/ban-hang.html', 'nhân viên bán hàng không vào trang nhập hàng');
+  assert.equal((await call('/dashboard.html')).location, '/dang-nhap');
+  assert.equal((await call('/dashboard.html', { cookie: nv })).location, '/ban-hang');
+  assert.equal((await call('/nhap-hang.html', { cookie: nv })).location, '/ban-hang', 'nhân viên bán hàng không vào trang nhập hàng');
   assert.equal((await call('/nhap-hang.html', { cookie: kho })).status, 200);
 
   // Web khách: bắt đăng nhập, phiên nhân viên không dùng được; web quản trị không có trang/API khách
-  assert.equal((await call('shop:/')).location, '/dang-nhap.html');
+  assert.equal((await call('shop:/')).location, '/dang-nhap');
   assert.equal((await call('shop:/', { cookie: kh1 })).status, 200);
   assert.equal((await call('shop:/dang-nhap.html', { cookie: kh1 })).location, '/');
-  assert.equal((await call('shop:/', { cookie: nv })).location, '/dang-nhap.html');
+  assert.equal((await call('shop:/', { cookie: nv })).location, '/dang-nhap');
   assert.equal((await call('shop:/api/shop/products', { cookie: nv })).status, 401);
   assert.equal((await call('shop:/api/orders', { cookie: kh1 })).status, 404, 'web khách không có API quản trị');
-  assert.equal((await call('/dashboard.html', { cookie: kh1 })).location, '/dang-nhap.html');
+  assert.equal((await call('/dashboard.html', { cookie: kh1 })).location, '/dang-nhap');
   assert.equal((await call('/api/orders', { cookie: kh1 })).status, 401);
   assert.equal((await call('/api/shop/products', { cookie: kh1 })).status, 404);
 

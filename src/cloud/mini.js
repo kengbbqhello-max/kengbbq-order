@@ -9,14 +9,26 @@ function compile(path) {
 }
 
 export function createRouter() {
-  const layers = [], before = [];
-  const add = method => (path, ...fns) => { for (const p of [].concat(path)) layers.push({ method, ...compile(p), fns }); };
+  const exact = new Map(), layers = [], before = [];
+  const add = method => (path, ...fns) => {
+    for (const p of [].concat(path)) {
+      if (!p.includes(':')) exact.set(method + ' ' + p.replace(/\/$/, ''), { fns });
+      else layers.push({ method, ...compile(p), fns });
+    }
+  };
   return {
     get: add('GET'), post: add('POST'), put: add('PUT'), patch: add('PATCH'), delete: add('DELETE'),
     use: fn => before.push(fn), // chạy trước mọi route (nạp phiên đăng nhập)
     // Trả Response nếu có route khớp, null nếu không có (để phục vụ file tĩnh).
     async handle(req, res) {
       for (const fn of before) await fn(req, res);
+      const hit = exact.get(req.method + ' ' + req.path.replace(/\/$/, ''));
+      if (hit) {
+        req.params = {};
+        for (const fn of hit.fns.slice(0, -1)) await fn(req, res);
+        await hit.fns.at(-1)(req, res);
+        return true;
+      }
       for (const l of layers) {
         if (l.method !== req.method) continue;
         const m = l.re.exec(req.path);
@@ -32,7 +44,7 @@ export function createRouter() {
 }
 
 // req/res tối giản giống Express (chỉ phần code đang dùng).
-export async function makeReq(request, db) {
+export async function makeReq(request, db, waitUntil = null) {
   const url = new URL(request.url);
   let body;
   if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -41,7 +53,7 @@ export async function makeReq(request, db) {
     if (text) { try { body = JSON.parse(text); } catch { throw new HttpError(400, 'Dữ liệu gửi lên không hợp lệ'); } }
   }
   return {
-    method: request.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body, db, headers: { cookie: request.headers.get('cookie') || '', 'x-sync-secret': request.headers.get('x-sync-secret') || '' },
+    method: request.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body, db, raw: request, waitUntil, headers: { cookie: request.headers.get('cookie') || '', 'x-sync-secret': request.headers.get('x-sync-secret') || '' },
     ip: request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || '',
     secure: url.protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https',
     params: {}, user: null, sid: null,

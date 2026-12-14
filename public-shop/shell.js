@@ -8,7 +8,7 @@ const fmtN = n => qtyf(Math.round(n * 1000) / 1000);
 const ITEMS = [ // [đường dẫn, biểu tượng, tên, mã màn hình]
   ['/', 'home', 'Đặt hàng', 'shop'],
   ['/#cart', 'cart', 'Giỏ hàng', 'cart'],
-  ['/don.html', 'clipboard', 'Đơn của tôi', 'orders'],
+  ['/don', 'clipboard', 'Đơn của tôi', 'orders'],
   ['/#profile', 'user', 'Tài khoản', 'profile'],
 ];
 
@@ -29,6 +29,6 @@ export function renderNav(active) {
 
 export async function logout() {
   await api('/api/auth/logout', { method: 'POST' });
-  location.href = '/dang-nhap.html';
+  location.href = '/dang-nhap';
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-logout]')) logout(); });

@@ -41,13 +41,14 @@
 </dialog>
 
 <script type="module">
-import { $, api, vnd, esc, time, toast, safe, initPage, badge, payBadge, enableBulkDelete } from '/app.js';
+import { $, api, vnd, esc, time, toast, safe, initPage, badge, payBadge, enableBulkDelete, norm } from '/app.js';
 const me = await initPage();
 const params = new URLSearchParams(location.search);
-let list = [], cur = null, editing = null;
+let allList = [], list = [], cur = null, editing = null;
 
-const load = safe(async () => {
-  list = await api('/api/customers?q=' + encodeURIComponent($('#q').value));
+function renderList() {
+  const q = norm($('#q').value);
+  list = q ? allList.filter(c => c._s.includes(q)) : allList;
   const rows = $('#onlyDebt').checked ? list.filter(c => c.debt > 0) : list;
   const sum = list.reduce((s, c) => s + c.debt, 0);
   $('#sumDebt').innerHTML = `${list.length} khách · tổng công nợ phải thu: <b class="${sum ? 'debt' : ''}">${vnd(sum)}</b>`;
@@ -55,6 +56,11 @@ const load = safe(async () => {
       <div class="muted">${esc(c.phone || '')} · ${esc(c.username)}</div></td><td class="num">${c.orders}</td>
       <td class="num ${c.debt ? 'debt' : 'muted'}">${vnd(c.debt)}</td></tr>`).join('')
     || '<tr><td colspan="3" class="empty">Không có khách hàng</td></tr>';
+}
+const load = safe(async () => {
+  const rows = await api('/api/customers');
+  allList = rows.map(c => ({ ...c, _s: norm(`${c.full_name} ${c.phone || ''} ${c.username}`) }));
+  renderList();
 });
 
 const open = safe(async id => {
@@ -65,7 +71,7 @@ const open = safe(async id => {
       <div class="big ${c.debt ? 'debt' : ''}">${vnd(c.debt)}</div></div>
     <p style="margin:10px 0 0">${c.has_login ? `✅ <b>Có tài khoản đặt hàng online</b> — khách đăng nhập bằng mã <b>${esc(c.username)}</b>` : `⚠️ <b>Chưa có mật khẩu</b> — khách <u>chưa đăng nhập</u> được web đặt hàng${['admin', 'kho'].includes(me.role) ? '' : ' (nhờ admin đặt mật khẩu)'}`}</p>
     <div class="acts">
-      <a class="btn primary" href="/ban-hang.html?customer=${c.id}">🧾 Tạo đơn bán</a>
+      <a class="btn primary" href="/ban-hang?customer=${c.id}">🧾 Tạo đơn bán</a>
       ${['admin', 'kho'].includes(me.role) ? '<button id="pwBtn">🔑 Đặt / đổi mật khẩu</button>' : ''}
       <button id="editBtn">✏️ Sửa thông tin</button>
     </div>
@@ -124,7 +130,7 @@ $('#detail').addEventListener('click', e => {
   if (e.target.id === 'editBtn') return openForm(cur);
   if (e.target.id === 'pwBtn') return setPassword();
   const o = e.target.closest('[data-order]')?.dataset.order;
-  if (o) location.href = '/don-hang.html?id=' + o;
+  if (o) location.href = '/don-hang?id=' + o;
 });
 $('#detail').addEventListener('submit', safe(async e => {
   if (e.target.id !== 'payForm') return;
@@ -139,8 +145,8 @@ const setPassword = safe(async () => {
   toast('Đã đặt mật khẩu: khách đăng nhập được web đặt hàng'); load(); open(cur.id);
 });
 $('#list').onclick = e => { const id = e.target.closest('tr[data-id]')?.dataset.id; if (id) open(id); };
-let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(load, 250); };
-$('#onlyDebt').onchange = load;
+let t; $('#q').oninput = () => { clearTimeout(t); t = setTimeout(renderList, 60); };
+$('#onlyDebt').onchange = renderList;
 
 load();
 if (params.get('id')) open(params.get('id'));

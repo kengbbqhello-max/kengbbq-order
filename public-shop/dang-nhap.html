@@ -27,6 +27,7 @@
 </section>
 <script type="module">
 import { $, api, toast } from '/app.js';
+fetch('/api/shop/me').then(r => { if (r.ok) location.replace('/'); }).catch(() => {});
 $('#u').value = localStorage.getItem('lastUser') || '';
 if ($('#u').value) $('#p').focus();
 $('#f').onsubmit = async e => {

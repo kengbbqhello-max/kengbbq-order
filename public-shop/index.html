@@ -44,7 +44,7 @@
         <p><label for="paddr">Địa chỉ giao hàng *</label><textarea id="paddr" required maxlength="300" rows="2" autocomplete="street-address"></textarea></p>
         <button class="primary" style="width:100%;padding:14px">Lưu thông tin</button>
       </form>
-      <div class="row" style="margin-top:14px"><a class="btn" href="/don.html">📋 Đơn của tôi</a><button type="button" class="danger" data-logout>Đăng xuất</button></div>
+      <div class="row" style="margin-top:14px"><a class="btn" href="/don">📋 Đơn của tôi</a><button type="button" class="danger" data-logout>Đăng xuất</button></div>
     </section>
   </main>
 
@@ -72,12 +72,14 @@ import { $, api, vnd, esc, toast, safe, norm } from '/app.js';
 import { catImgUrl } from '/anh-pl.js';
 import { renderNav } from '/shell.js';
 
-let me = await api('/api/shop/me');
-const products = await api('/api/shop/products');
+let [me, products] = await Promise.all([api('/api/shop/me'), api('/api/shop/products')]);
+const prodMap = new Map(products.map(p => [p.id, Object.assign(p, { _n: norm(p.name) })]));
 const cart = new Map(JSON.parse(localStorage.getItem('cart') || '[]')); // product_id -> qty
-for (const id of cart.keys()) if (!products.find(p => p.id === id)) cart.delete(id);
+for (const id of cart.keys()) if (!prodMap.has(id)) cart.delete(id);
 const catOf = p => p.category || 'Sản phẩm khác';
 const groups = [...new Set(products.map(catOf))]; // đúng thứ tự kho đã sắp xếp
+const groupCounts = new Map([['', products.length]]);
+for (const p of products) { const g = catOf(p); groupCounts.set(g, (groupCounts.get(g) || 0) + 1); }
 let curCat = ''; // '' = tất cả phân loại
 const hasProfile = () => me.phone && me.address;
 
@@ -87,7 +89,7 @@ const ICONS = [[/uong|bia|ngot|suoi|nuoc tra|tra sua|soda/, '🥤'], [/hai san|t
 const iconOf = name => ICONS.find(([re]) => re.test(norm(name)))?.[1] || '📦';
 
 const qtyTotal = () => Math.round([...cart.values()].reduce((a, b) => a + b, 0) * 1000) / 1000;
-const total = () => [...cart].reduce((s, [id, q]) => s + Math.round((products.find(p => p.id === id)?.price || 0) * q), 0);
+const total = () => [...cart].reduce((s, [id, q]) => s + Math.round((prodMap.get(id)?.price || 0) * q), 0);
 const setQty = (id, q) => { q = Math.min(9999, numq(q)); // kg lẻ: tối đa 1 chữ số sau dấu phẩy
   q ? cart.set(id, q) : cart.delete(id); render(); };
 
@@ -115,17 +117,18 @@ function render() {
     <button type="button" class="sm" data-goto="profile" style="margin-top:8px">Sửa thông tin</button>` : '';
 
   // Phân loại: cột trái (máy tính lớn) và hàng biểu tượng (điện thoại / máy tính nhỏ)
-  const count = g => products.filter(p => !g || catOf(p) === g).length;
   $('#cats').hidden = groups.length < 2;
   $('#cats').innerHTML = ['', ...groups].map(g => `<button type="button" data-cat="${esc(g)}" class="${g === curCat ? 'on' : ''}" aria-pressed="${g === curCat}">
     <i aria-hidden="true">${g ? iconOf(g) : '🍽️'}</i><span>${g ? esc(g) : 'Tất cả'}</span></button>`).join('');
   $('#sideCats').innerHTML = ['', ...groups].map(g => `<button type="button" data-cat="${esc(g)}" class="${g === curCat ? 'on' : ''}" aria-pressed="${g === curCat}">
-    <span aria-hidden="true">${g ? iconOf(g) : '🍽️'}</span>${g ? esc(g) : 'Tất cả sản phẩm'}<span class="n">${count(g)}</span></button>`).join('');
+    <span aria-hidden="true">${g ? iconOf(g) : '🍽️'}</span>${g ? esc(g) : 'Tất cả sản phẩm'}<span class="n">${groupCounts.get(g) || 0}</span></button>`).join('');
 
   // Sản phẩm, chia nhóm theo phân loại
   const q = norm($('#q').value); // gõ không dấu vẫn tìm được
-  const shown = products.filter(p => norm(p.name).includes(q) && (!curCat || catOf(p) === curCat));
-  const byGroup = groups.map(g => [g, shown.filter(p => catOf(p) === g)]).filter(([, l]) => l.length);
+  const shown = products.filter(p => (!q || p._n.includes(q)) && (!curCat || catOf(p) === curCat));
+  const byGroupMap = new Map();
+  for (const p of shown) { const g = catOf(p); (byGroupMap.get(g) || byGroupMap.set(g, []).get(g)).push(p); }
+  const byGroup = groups.filter(g => byGroupMap.has(g)).map(g => [g, byGroupMap.get(g)]);
   $('#list').innerHTML = byGroup.map(([g, l]) => `<div class="sec-h"><h2>${iconOf(g)} ${esc(g)}</h2><span>${l.length} sản phẩm</span></div>
     <div class="grid">${l.map(p => { const n = cart.get(p.id) || 0;
       return `<article class="pc ${n ? 'in' : ''}"><div class="art has-img" aria-hidden="true"><img loading="lazy" decoding="async" width="400" height="400" alt="" src="${catImgUrl(catOf(p))}">${n ? `<span class="tag">Đã chọn ${n}</span>` : ''}</div>
@@ -136,12 +139,12 @@ function render() {
   // Giỏ hàng
   const n = qtyTotal();
   $('#cartN').textContent = qtyf(n); $('#cartN').hidden = !n;
-  $('#cartItems').innerHTML = [...cart].map(([id, qty]) => { const p = products.find(x => x.id === id);
+  $('#cartItems').innerHTML = [...cart].map(([id, qty]) => { const p = prodMap.get(id);
     return `<div class="ci"><div class="art" aria-hidden="true"><img alt="" width="56" height="56" src="${catImgUrl(catOf(p))}"></div><div><div class="nm">${esc(p.name)}</div>
       <div class="muted">${p.market_price ? '~' : ''}${vnd(p.price)} / ${esc(p.unit)}</div>${p.market_price ? '<div class="tg">Giá tham khảo · chốt theo thời giá khi kho xác nhận</div>' : ''}<div class="ln">${stepper(p, qty)}<b>${vnd(Math.round(p.price * qty))}</b></div></div></div>`; }).join('')
     || '<div class="empty-cart"><i aria-hidden="true">🛒</i>Giỏ hàng đang trống<br><a href="/#shop">Chọn hàng ngay →</a></div>';
   $('#cartFoot').hidden = !n;
-  $('#tgNote').hidden = ![...cart.keys()].some(id => products.find(x => x.id === id)?.market_price);
+  $('#tgNote').hidden = ![...cart.keys()].some(id => prodMap.get(id)?.market_price);
   $('#sumN').textContent = n; $('#sumGoods').textContent = $('#sumTotal').textContent = vnd(total());
   $('#submit').textContent = `Đặt hàng · ${vnd(total())}`;
   $('#bar').classList.toggle('has', !!n);
@@ -183,7 +186,7 @@ $('#checkout').onsubmit = async e => {
   try {
     const o = await api('/api/shop/orders', { method: 'POST', body: { note: $('#note').value, items: [...cart].map(([product_id, qty]) => ({ product_id, qty })) } });
     localStorage.removeItem('cart');
-    location.href = '/don.html?id=' + o.id;
+    location.href = '/don?id=' + o.id;
   } catch (err) { toast(err.message, true); } finally { $('#submit').disabled = false; }
 };
 

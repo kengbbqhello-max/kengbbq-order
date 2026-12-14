@@ -13,19 +13,34 @@ export function registerDiffRoutes(app, need, { env, itemsOf, addPayment }) {
     if (diff) throw new HttpError(403, 'Khóa bí mật không đúng');
   };
 
-  // Phiếu giao 7 ngày gần nhất của một chi nhánh, kèm trạng thái báo lệch (nếu có).
+  // Phiếu giao 7 ngày gần nhất của một chi nhánh (hoặc lọc theo ?code=), 3 truy vấn gộp thay vì 61 câu N+1.
   app.get('/internal/bills', async (req, res) => {
     secretOk(req);
     const { db } = req, branch = int(req.query.branch, 'chi nhánh', 1);
-    const orders = await db.all(`SELECT o.id, o.code, o.status, o.updated_at FROM orders o JOIN users u ON u.id = o.customer_id
-      WHERE u.kk_branch_id = ? AND o.status IN ('da_xac_nhan','dang_giao','da_giao','hoan_thanh') AND o.updated_at > now() - interval '7 days' ORDER BY o.id DESC LIMIT 30`, branch);
-    const bills = [];
-    for (const o of orders) {
-      const items = (await itemsOf(db, o.id)).filter(i => i.qty > 0).map(i => ({ code: i.sku, name: i.name, unit: i.unit || '', qty: i.qty, price: i.price }));
-      const d = await db.get('SELECT status, reason, items, note FROM order_diffs WHERE order_id = ? ORDER BY id DESC LIMIT 1', o.id);
-      if (d) d.items = parse(d.items);
-      bills.push({ code: o.code, status: o.status, date: new Date(new Date(o.updated_at).getTime() + 7 * 3600e3).toISOString().slice(0, 10), items, diff: d || null });
-    }
+    const code = str(req.query.code, 'mã phiếu', { max: 60 });
+    const orders = code
+      ? await db.all(`SELECT o.id, o.code, o.status, o.updated_at FROM orders o JOIN users u ON u.id = o.customer_id
+          WHERE u.kk_branch_id = ? AND o.code = ? AND o.status IN ('da_xac_nhan','dang_giao','da_giao','hoan_thanh') AND o.updated_at > now() - interval '7 days' ORDER BY o.id DESC LIMIT 1`, branch, code)
+      : await db.all(`SELECT o.id, o.code, o.status, o.updated_at FROM orders o JOIN users u ON u.id = o.customer_id
+          WHERE u.kk_branch_id = ? AND o.status IN ('da_xac_nhan','dang_giao','da_giao','hoan_thanh') AND o.updated_at > now() - interval '7 days' ORDER BY o.id DESC LIMIT 30`, branch);
+    if (!orders.length) return res.json({ bills: [] });
+    const oids = orders.map(o => o.id);
+    const [allItems, allDiffs] = await Promise.all([
+      db.all(`SELECT i.order_id, i.sku, i.name, p.unit, i.qty, i.price FROM order_items i JOIN products p ON p.id = i.product_id
+        WHERE i.order_id = ANY(?::int[]) AND i.qty > 0 ORDER BY i.order_id, i.id`, oids),
+      db.all(`SELECT DISTINCT ON (order_id) order_id, status, reason, items, note FROM order_diffs
+        WHERE order_id = ANY(?::int[]) ORDER BY order_id, id DESC`, oids),
+    ]);
+    const itemMap = new Map();
+    for (const i of allItems) (itemMap.get(i.order_id) || itemMap.set(i.order_id, []).get(i.order_id)).push({ code: i.sku, name: i.name, unit: i.unit || '', qty: i.qty, price: i.price });
+    const diffMap = new Map();
+    for (const d of allDiffs) diffMap.set(d.order_id, { status: d.status, reason: d.reason, items: parse(d.items), note: d.note });
+    const bills = orders.map(o => ({
+      code: o.code, status: o.status,
+      date: new Date(new Date(o.updated_at).getTime() + 7 * 3600e3).toISOString().slice(0, 10),
+      items: itemMap.get(o.id) || [],
+      diff: diffMap.get(o.id) || null,
+    }));
     res.json({ bills });
   });
 
