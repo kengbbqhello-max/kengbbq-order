@@ -230,8 +230,8 @@ export function createAdminApp(env = {}) {
             const html = await assetRes.text();
             if (html.includes('</head>')) {
               const safeJson = v => JSON.stringify(v).replace(/[<>&\u2028\u2029]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
-              const mePayload = { user: { id: u.id, username: u.username, full_name: u.full_name, role: u.role }, home: target, _ssoAt: Date.now() };
-              const boot = `<script>history.replaceState(null,"",${safeJson(target)});try{sessionStorage.setItem("me:v1",JSON.stringify(${safeJson(mePayload)}));}catch{}</script>`;
+              const mePayload = { user: { id: u.id, username: u.username, full_name: u.full_name, role: u.role }, home: target };
+              const boot = `<script>history.replaceState(null,"",${safeJson(target)});try{sessionStorage.setItem("me:v1",JSON.stringify(Object.assign(${safeJson(mePayload)},{_ssoAt:Date.now()})));}catch{}</script>`;
               res.set('Referrer-Policy', 'no-referrer');
               return res.status(200).type('text/html; charset=utf-8').send(html.replace('</head>', boot + '</head>'));
             }

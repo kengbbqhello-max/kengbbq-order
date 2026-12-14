@@ -51,6 +51,7 @@ test('Đợt 2B: /sso trả 200 HTML trực tiếp khi trình duyệt gửi Acce
     const html = await r.text();
     assert.ok(html.includes('history.replaceState(null,"","/dashboard")'));
     assert.ok(html.includes('sessionStorage.setItem("me:v1"'));
+    assert.ok(html.includes('{_ssoAt:Date.now()}'), 'phải đóng dấu _ssoAt theo đồng hồ trình duyệt để tránh lệch giờ');
     assert.ok(!html.includes(token), 'không được lộ session token ra HTML');
     assert.ok(!html.includes('</script><b>Test</b>'), 'phải escape ký tự < > tránh XSS');
     assert.ok(html.includes('\\u003c/script\\u003e'));
