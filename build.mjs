@@ -1,6 +1,6 @@
 // Dựng thư mục dist cho Cloudflare Pages: node build.mjs admin (TỔNG KHO) hoặc node build.mjs shop (CHI NHÁNH ORDER).
 // Đóng gói asset .js/.css có content-hash (/assets/<name>.<hash>.<ext>), phục vụ trang HTML tĩnh thẳng từ Edge CDN (không qua Worker).
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, unlinkSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { extname, basename, join } from 'node:path';
 
@@ -23,53 +23,82 @@ location.replace('/dang-nhap');})();
   include = ['/api/*', '/internal/*', '/sso'];
 } else {
   cpSync('public-shop', 'dist', { recursive: true });
-  for (const f of ['style.css', 'app.js', 'icons.js', 'scanner.js', 'anh-pl.js', 'logo.png']) cpSync('public/' + f, 'dist/' + f);
+  for (const f of ['style.css', 'app.js', 'icons.js', 'anh-pl.js', 'logo.png']) cpSync('public/' + f, 'dist/' + f);
+  const appPath = join('dist', 'app.js');
+  writeFileSync(appPath, readFileSync(appPath, 'utf8').replace(/import\(['"]\/scanner\.js['"]\)/g, `Promise.reject(new Error('Không hỗ trợ quét mã'))`));
   cpSync('public/fonts', 'dist/fonts', { recursive: true });
   cpSync('public/img', 'dist/img', { recursive: true });
   include = ['/api/*'];
 }
 
-// Content-hash các asset .js / .css ở thư mục gốc dist -> /assets/<name>.<hash>.<ext> (2 lượt để ổn định import chéo).
+// Content-hash các asset .js / .css ở thư mục gốc dist -> /assets/<name>.<hash>.<ext> (lặp cố định điểm).
 const hash8 = buf => createHash('sha256').update(buf).digest('hex').slice(0, 8);
 const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const rootFiles = readdirSync('dist', { withFileTypes: true }).filter(d => d.isFile()).map(d => d.name);
 const assetFiles = rootFiles.filter(f => /\.(js|css)$/.test(f));
 
 const contents = new Map(assetFiles.map(f => [f, readFileSync(join('dist', f), 'utf8')]));
-const urlMap = new Map();
-for (const f of assetFiles) {
-  const ext = extname(f), base = basename(f, ext);
-  urlMap.set('/' + f, `/assets/${base}.${hash8(contents.get(f))}${ext}`);
-}
-const rewriteRefs = (text, map) => {
+const applyMap = (text, map) => {
   let out = text;
   for (const [oldUrl, newUrl] of map) {
     out = out.replace(new RegExp(`(['"\\(])${escRe(oldUrl)}(['"\\)])`, 'g'), `$1${newUrl}$2`);
   }
   return out;
 };
-const finalMap = new Map();
-const finalContents = new Map();
-for (const f of assetFiles) {
-  const rewritten = rewriteRefs(contents.get(f), urlMap);
-  const ext = extname(f), base = basename(f, ext);
-  finalMap.set('/' + f, `/assets/${base}.${hash8(rewritten)}${ext}`);
-  finalContents.set(f, rewritten);
+let finalMap = new Map(assetFiles.map(f => ['/' + f, '/' + f]));
+let finalContents = new Map(contents);
+let converged = false;
+for (let pass = 0; pass < 8; pass++) {
+  const nextContents = new Map();
+  const nextMap = new Map();
+  for (const f of assetFiles) {
+    const out = applyMap(contents.get(f), finalMap);
+    const ext = extname(f), base = basename(f, ext);
+    nextContents.set(f, out);
+    nextMap.set('/' + f, `/assets/${base}.${hash8(out)}${ext}`);
+  }
+  const same = [...nextMap].every(([k, v]) => finalMap.get(k) === v);
+  finalMap = nextMap;
+  finalContents = nextContents;
+  if (same) { converged = true; break; }
 }
+if (!converged) throw new Error('Không hội tụ hash asset sau 8 lượt (có import vòng tròn?)');
+
+const writtenAssets = new Set();
 for (const f of assetFiles) {
-  const finalBody = rewriteRefs(finalContents.get(f), finalMap);
-  writeFileSync(join('dist', finalMap.get('/' + f).slice(1)), finalBody);
+  const newUrl = finalMap.get('/' + f);
+  writeFileSync(join('dist', newUrl.slice(1)), finalContents.get(f));
+  writtenAssets.add(newUrl);
   unlinkSync(join('dist', f));
 }
-for (const f of rootFiles.filter(f => f.endsWith('.html'))) {
-  const htmlPath = join('dist', f);
-  const updated = rewriteRefs(readFileSync(htmlPath, 'utf8'), finalMap);
-  writeFileSync(htmlPath, updated);
+
+const verifyText = (label, text) => {
   for (const oldUrl of finalMap.keys()) {
-    if (new RegExp(`["']${escRe(oldUrl)}["']`).test(updated)) {
-      throw new Error(`Chưa đổi hết đường dẫn ${oldUrl} trong ${f}`);
+    if (new RegExp(`(['"\\(])${escRe(oldUrl)}(['"\\)])`).test(text)) {
+      throw new Error(`Chưa đổi hết đường dẫn ${oldUrl} trong ${label}`);
     }
   }
+  for (const m of text.matchAll(/\/assets\/[A-Za-z0-9_.-]+/g)) {
+    if (!writtenAssets.has(m[0]) || !existsSync(join('dist', m[0].slice(1)))) {
+      throw new Error(`Thiếu file đích ${m[0]} trong ${label}`);
+    }
+  }
+  for (const m of text.matchAll(/\/(?:vendor|fonts|img)\/[A-Za-z0-9_./-]+\.(?:js|css|wasm|woff2?|png|webp|svg|jpg|jpeg|ico)/g)) {
+    if (!existsSync(join('dist', m[0].slice(1)))) {
+      throw new Error(`Thiếu tài nguyên tĩnh ${m[0]} trong ${label}`);
+    }
+  }
+  if (mode === 'shop' && (/['"\(](?:\/assets)?\/scanner(?:\.[a-f0-9]+)?\.js/i.test(text) || /zxing/i.test(text))) {
+    throw new Error(`Chế độ shop không được tham chiếu scanner/zxing (${label})`);
+  }
+};
+
+for (const f of assetFiles) verifyText(finalMap.get('/' + f), finalContents.get(f));
+for (const f of rootFiles.filter(f => f.endsWith('.html'))) {
+  const htmlPath = join('dist', f);
+  const updated = applyMap(readFileSync(htmlPath, 'utf8'), finalMap);
+  writeFileSync(htmlPath, updated);
+  verifyText(f, updated);
 }
 
 writeFileSync('dist/_routes.json', JSON.stringify({ version: 1, include, exclude: [] }, null, 1));

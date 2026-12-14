@@ -26,14 +26,15 @@ function wrap(exec, transaction, stats = null) {
   return db;
 }
 
-export function connectPostgres(url, { ssl = !/localhost|127.0.0.1/.test(url), max = 4 } = {}) {
-  const pool = new Pool({
+export function connectPostgres(url, { ssl = !/localhost|127.0.0.1/.test(url), max = 4, pool: customPool } = {}) {
+  const pool = customPool || new Pool({
     connectionString: url,
     ssl: ssl ? { rejectUnauthorized: false } : false,
     max,
     idleTimeoutMillis: 5000,
     connectionTimeoutMillis: 10000,
   });
+  pool.on?.('error', () => {});
   const stats = { q: 0, ms: 0 };
   const exec = client => async (text, params) => {
     const r = await client.query(text, params);
