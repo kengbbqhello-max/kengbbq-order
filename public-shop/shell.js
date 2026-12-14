@@ -40,6 +40,7 @@ export function updateNavBadge(n = cartCount()) {
 }
 
 export async function logout() {
+  try { localStorage.removeItem('shop:in'); sessionStorage.removeItem('shop:401'); } catch {}
   await api('/api/auth/logout', { method: 'POST' });
   location.href = '/dang-nhap';
 }

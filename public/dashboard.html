@@ -23,8 +23,9 @@
   .charts2 { display: grid; grid-template-columns: 1.4fr 1fr; gap: 18px; align-items: stretch; }
   .charts2.even { grid-template-columns: 1fr 1fr; }
   .charts3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; align-items: stretch; }
+  .charts2 > *, .charts3 > *, .tiles > * { min-width: 0; }
   @media (max-width: 1100px) { .charts3 { grid-template-columns: 1fr 1fr; } }
-  @media (max-width: 800px) { .charts2, .charts2.even, .charts3 { grid-template-columns: 1fr; } }
+  @media (max-width: 800px) { .charts2, .charts2.even, .charts3 { grid-template-columns: minmax(0, 1fr); } }
   .card h2 { display: flex; align-items: center; gap: 10px; }
   .card h2 .gi { color: var(--brown-600); }
   .donut-wrap { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; justify-content: center; }
@@ -57,7 +58,7 @@
       <h2><span class="gi" data-i="chart"></span>Doanh thu theo ngày</h2>
       <div class="legend"><span><i style="background:var(--s1)"></i>Tại quầy</span><span><i style="background:var(--s2)"></i>Khách đặt (tính khi đã giao)</span></div>
       <svg id="chart" class="chart" role="img" aria-label="Biểu đồ vùng doanh thu theo ngày, tại quầy và online"></svg>
-      <details style="margin-top:8px"><summary class="muted">Xem dạng bảng</summary><table><thead><tr><th>Ngày</th><th class="num">Tại quầy</th><th class="num">Khách đặt</th><th class="num">Tổng</th></tr></thead><tbody id="dailyTable"></tbody></table></details>
+      <details style="margin-top:8px"><summary class="muted">Xem dạng bảng</summary><div style="overflow-x:auto"><table><thead><tr><th>Ngày</th><th class="num">Tại quầy</th><th class="num">Khách đặt</th><th class="num">Tổng</th></tr></thead><tbody id="dailyTable"></tbody></table></div></details>
     </div>
     <div class="card">
       <h2><span class="gi" data-i="receipt"></span>Tỷ trọng doanh thu</h2>
@@ -77,9 +78,9 @@
 
   <div class="grid2" style="grid-template-columns:1fr 1fr">
     <div class="card"><h2>Bán chạy nhất</h2>
-      <table><thead><tr><th>Sản phẩm</th><th class="num">SL</th><th class="num">Doanh thu</th></tr></thead><tbody id="top"></tbody></table></div>
+      <div style="overflow-x:auto"><table><thead><tr><th>Sản phẩm</th><th class="num">SL</th><th class="num">Doanh thu</th></tr></thead><tbody id="top"></tbody></table></div></div>
     <div class="card"><h2>Cảnh báo hết hàng (dưới tồn min)</h2>
-      <table><thead><tr><th>Sản phẩm</th><th class="num">Tồn</th><th class="num">Tồn min</th></tr></thead><tbody id="low"></tbody></table></div>
+      <div style="overflow-x:auto"><table><thead><tr><th>Sản phẩm</th><th class="num">Tồn</th><th class="num">Tồn min</th></tr></thead><tbody id="low"></tbody></table></div></div>
   </div>
   <div class="grid2" style="grid-template-columns:1fr 1fr">
     <div class="card"><h2>Báo hủy hàng <span class="muted" id="woSum"></span></h2>
@@ -89,10 +90,10 @@
   </div>
   <div class="grid2" style="grid-template-columns:1fr 1fr">
     <div class="card"><h2>Công nợ khách hàng (phải thu) <span class="muted" id="recSum"></span></h2>
-      <table><thead><tr><th>Khách hàng</th><th class="num">Đang nợ</th></tr></thead><tbody id="debtors"></tbody></table>
+      <div style="overflow-x:auto"><table><thead><tr><th>Khách hàng</th><th class="num">Đang nợ</th></tr></thead><tbody id="debtors"></tbody></table></div>
       <p><a href="/khach-hang">Thu nợ khách hàng →</a></p></div>
     <div class="card"><h2>Nợ phải trả nhà cung cấp <span class="muted" id="paySum"></span></h2>
-      <table><thead><tr><th>Nhà cung cấp</th><th class="num">Mình đang nợ</th></tr></thead><tbody id="creditors"></tbody></table>
+      <div style="overflow-x:auto"><table><thead><tr><th>Nhà cung cấp</th><th class="num">Mình đang nợ</th></tr></thead><tbody id="creditors"></tbody></table></div>
       <p><a href="/nha-cung-cap">Trả nợ nhà cung cấp →</a></p></div>
   </div>
   <div class="card"><h2>Đơn khách đặt theo trạng thái</h2><div id="online" class="row"></div>

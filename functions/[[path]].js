@@ -18,6 +18,12 @@ export async function onRequest({ request, env, waitUntil }) {
     if (tot > 800 || res.status >= 500) console.log(JSON.stringify({ app: env.APP_MODE === 'shop' ? 'order' : 'tongkho', m: request.method, p: new URL(request.url).pathname, s: res.status, tot: Math.round(tot), dbMs: Math.round(stats.ms), dbQ: stats.q }));
     return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
   } finally {
-    waitUntil(Promise.allSettled(bg).then(() => close()));
+    waitUntil((async () => {
+      while (bg.length) {
+        const batch = bg.splice(0);
+        await Promise.allSettled(batch);
+      }
+      await close();
+    })());
   }
 }

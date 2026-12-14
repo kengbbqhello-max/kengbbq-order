@@ -137,6 +137,31 @@ test('P2: khoSummary đếm đúng tổng thực >15 mặt hàng sắp hết & P
     assert.equal(fresh.v, 2);
     const after = await edgeCacheJson(req, p => wait.push(p), 'k1', 45, async () => ({ v: 3 }));
     assert.equal(after.v, 2, 'sau bypass=true phải đọc lại được v=2 từ cache');
+
+    // Đợt 2B: SWR nền thật + chống chạy đúp trong cùng isolate + xả hàng đợi trước khi đóng pool
+    store.set('https://kho.test/__edge_cache/swr1', new Response(JSON.stringify({ t: Date.now() - 40_000, d: { v: 10 } }), {
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300' },
+    }));
+    let calls = 0, closed = false;
+    const bg = [];
+    const track = p => { const pr = Promise.resolve(p).catch(() => {}); bg.push(pr); };
+    const slowCompute = async () => {
+      calls++;
+      await new Promise(r => setTimeout(r, 20));
+      assert.equal(closed, false, 'pool không được đóng trước khi SWR nền chạy xong');
+      return { v: 20 };
+    };
+    const [h1, h2] = await Promise.all([
+      edgeCacheJson(req, track, 'swr1', 300, slowCompute, { swrSec: 30 }),
+      edgeCacheJson(req, track, 'swr1', 300, slowCompute, { swrSec: 30 }),
+    ]);
+    assert.equal(h1.v, 10);
+    assert.equal(h2.v, 10);
+    while (bg.length) await Promise.allSettled(bg.splice(0));
+    closed = true;
+    assert.equal(calls, 1, 'inflightSwr phải chống chạy trùng 2 lần');
+    const h3 = await edgeCacheJson(req, track, 'swr1', 300, async () => ({ v: 99 }), { swrSec: 30 });
+    assert.equal(h3.v, 20, 'lần sau phải đọc giá trị mới đã làm mới dưới nền');
   } finally {
     globalThis.caches = prevCaches;
   }

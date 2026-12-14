@@ -28,13 +28,14 @@
 </section>
 <script type="module">
 import { $, api, toast } from '/app.js';
-fetch('/api/shop/me').then(r => { if (r.ok) location.replace('/'); }).catch(() => {});
+if (Date.now() - Number(sessionStorage.getItem('shop:401') || 0) >= 5000) fetch('/api/shop/me').then(r => { if (r.ok) { try { localStorage.setItem('shop:in', '1'); } catch {} location.replace('/'); } }).catch(() => {});
 $('#u').value = localStorage.getItem('lastUser') || '';
 if ($('#u').value) $('#p').focus();
 $('#f').onsubmit = async e => {
   e.preventDefault();
   try {
     const r = await api('/api/auth/login', { method: 'POST', body: { username: $('#u').value, password: $('#p').value, remember: $('#remember').checked } });
+    try { localStorage.setItem('shop:in', '1'); sessionStorage.removeItem('shop:401'); } catch {}
     if ($('#remember').checked) localStorage.setItem('lastUser', $('#u').value); else localStorage.removeItem('lastUser');
     location.href = r.home;
   } catch (err) { toast(err.message, true); }

@@ -74,8 +74,15 @@ import { catImgUrl } from '/anh-pl.js';
 import { renderNav, updateNavBadge } from '/shell.js';
 
 let me, products;
-try { [me, products] = await Promise.all([api('/api/shop/me'), api('/api/shop/products')]); }
-catch { await new Promise(() => {}); }
+try {
+  if (localStorage.getItem('shop:in')) {
+    [me, products] = await Promise.all([api('/api/shop/me'), api('/api/shop/products')]);
+  } else {
+    me = await api('/api/shop/me');
+    try { localStorage.setItem('shop:in', '1'); } catch {}
+    products = await api('/api/shop/products');
+  }
+} catch { await new Promise(() => {}); }
 const prodMap = new Map(products.map(p => [p.id, Object.assign(p, { _n: norm(p.name) })]));
 const cart = new Map(JSON.parse(localStorage.getItem('cart') || '[]')); // product_id -> qty
 for (const id of cart.keys()) if (!prodMap.has(id)) cart.delete(id);

@@ -44,12 +44,17 @@ export const payBadge = (total, paid) => paid >= total ? '<span class="badge ok"
   : paid > 0 ? `<span class="badge warn">Còn nợ ${vnd(total - paid)}</span>` : `<span class="badge bad">Chưa thanh toán</span>`;
 export const ROLE = { admin: 'Admin', kho: 'Quản lý kho', nhan_vien: 'Nhân viên', khach: 'Khách hàng' };
 
+let redirecting401 = false;
 export async function api(path, { method = 'GET', body } = {}) {
   const res = await fetch(path, {
     method, headers: body ? { 'Content-Type': 'application/json' } : {},
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (res.status === 401 && !path.startsWith('/api/public') && !path.startsWith('/api/auth/login')) { sessionStorage.removeItem('me:v1'); location.href = '/dang-nhap'; throw new Error('Vui lòng đăng nhập'); }
+  if (res.status === 401 && !path.startsWith('/api/public') && !path.startsWith('/api/auth/login')) {
+    try { sessionStorage.removeItem('me:v1'); localStorage.removeItem('shop:in'); sessionStorage.setItem('shop:401', String(Date.now())); } catch {}
+    if (!redirecting401) { redirecting401 = true; location.replace('/dang-nhap'); }
+    throw new Error('Vui lòng đăng nhập');
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'Có lỗi xảy ra');
   return data;
@@ -131,10 +136,18 @@ export async function initPage() {
   if (cached?.user) {
     user = cached.user;
     if (!checkRole(user)) return user;
-    api('/api/auth/me').then(fresh => {
-      try { sessionStorage.setItem('me:v1', JSON.stringify(fresh)); } catch {}
-      if (!fresh?.user || fresh.user.id !== user.id || fresh.user.role !== user.role) location.reload();
-    }).catch(() => {});
+    const fromSso = cached._ssoAt && Date.now() - cached._ssoAt < 5000;
+    if (fromSso) {
+      const { _ssoAt, ...clean } = cached;
+      try { sessionStorage.setItem('me:v1', JSON.stringify(clean)); } catch {}
+    } else {
+      const revalidate = () => api('/api/auth/me').then(fresh => {
+        try { sessionStorage.setItem('me:v1', JSON.stringify(fresh)); } catch {}
+        if (!fresh?.user || fresh.user.id !== user.id || fresh.user.role !== user.role) location.reload();
+      }).catch(() => {});
+      if (document.prerendering) document.addEventListener('prerenderingchange', revalidate, { once: true });
+      else revalidate();
+    }
   } else {
     const fresh = await api('/api/auth/me');
     try { sessionStorage.setItem('me:v1', JSON.stringify(fresh)); } catch {}
@@ -172,6 +185,27 @@ export async function initPage() {
   document.body.prepend(side, top);
   document.body.append(bar, sheet);
   document.body.classList.add('has-side');
+  if (HTMLScriptElement.supports?.('speculationrules') && !document.querySelector('script[type="speculationrules"]')) {
+    const sr = document.createElement('script');
+    sr.type = 'speculationrules';
+    sr.textContent = JSON.stringify({
+      prerender: [{
+        where: {
+          and: [
+            { href_matches: '/*' },
+            { not: { href_matches: '/' } },
+            { not: { href_matches: '/dang-nhap*' } },
+            { not: { href_matches: '/sso*' } },
+            { not: { href_matches: '/api/*' } },
+            { not: { href_matches: '/internal/*' } },
+            { not: { selector_matches: '[data-no-prerender], [download], [target=_blank]' } },
+          ],
+        },
+        eagerness: 'moderate',
+      }],
+    });
+    document.head.append(sr);
+  }
   document.addEventListener('click', safe(async e => {
     const t = e.target.closest('[data-pw],[data-logout],[data-more],[data-close]'); if (!t) return;
     if (t.hasAttribute('data-more')) return sheet.showModal();

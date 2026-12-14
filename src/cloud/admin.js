@@ -213,13 +213,32 @@ export function createAdminApp(env = {}) {
   app.get('/sso', async (req, res) => {
     try {
       const p = await verifySsoWeb(req.query.code, env.SYNC_SECRET, 'kho'), { db } = req;
-      const u = p.a ? await db.get("SELECT id, role FROM users WHERE username = ? AND role IN ('admin','kho','nhan_vien') AND active = 1", p.a)
-        : await db.get("SELECT id, role FROM users WHERE role = 'admin' AND active = 1 ORDER BY (username = 'admin') DESC, id LIMIT 1");
-      if (!u) throw Object.assign(new Error('Chưa có tài khoản admin'), { status: 403 });
       const token = [...crypto.getRandomValues(new Uint8Array(32))].map(x => x.toString(16).padStart(2, '0')).join('');
-      await db.run('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, now() + make_interval(days => ?))', token, u.id, 7);
+      const wantsHtml = (req.raw?.headers.get('accept') || '').includes('text/html') && typeof req.assets === 'function';
+      const preAsset = wantsHtml && !p.a ? Promise.resolve().then(() => req.assets(new Request(new URL('/dashboard', req.raw.url)))).catch(() => null) : null;
+      const u = p.a
+        ? await db.get("WITH u AS (SELECT id, username, full_name, role FROM users WHERE username = ? AND role IN ('admin','kho','nhan_vien') AND active = 1), ins AS (INSERT INTO sessions (token, user_id, expires_at) SELECT ?, u.id, now() + make_interval(days => 7) FROM u RETURNING user_id) SELECT u.id, u.username, u.full_name, u.role FROM u JOIN ins ON ins.user_id = u.id", p.a, token)
+        : await db.get("WITH u AS (SELECT id, username, full_name, role FROM users WHERE role = 'admin' AND active = 1 ORDER BY (username = 'admin') DESC, id LIMIT 1), ins AS (INSERT INTO sessions (token, user_id, expires_at) SELECT ?, u.id, now() + make_interval(days => 7) FROM u RETURNING user_id) SELECT u.id, u.username, u.full_name, u.role FROM u JOIN ins ON ins.user_id = u.id", token);
+      if (!u) throw Object.assign(new Error('Chưa có tài khoản admin'), { status: 403 });
+      const target = HOME[u.role];
       res.setHeader('Set-Cookie', `sid=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${7 * 86400}${req.secure ? '; Secure' : ''}`);
-      res.redirect(HOME[u.role]);
+      res.set('Cache-Control', 'no-store');
+      if (wantsHtml) {
+        try {
+          const assetRes = preAsset && target === '/dashboard' ? await preAsset : await req.assets(new Request(new URL(target, req.raw.url)));
+          if (assetRes?.ok && (assetRes.headers.get('content-type') || '').includes('text/html')) {
+            const html = await assetRes.text();
+            if (html.includes('</head>')) {
+              const safeJson = v => JSON.stringify(v).replace(/[<>&\u2028\u2029]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+              const mePayload = { user: { id: u.id, username: u.username, full_name: u.full_name, role: u.role }, home: target, _ssoAt: Date.now() };
+              const boot = `<script>history.replaceState(null,"",${safeJson(target)});try{sessionStorage.setItem("me:v1",JSON.stringify(${safeJson(mePayload)}));}catch{}</script>`;
+              res.set('Referrer-Policy', 'no-referrer');
+              return res.status(200).type('text/html; charset=utf-8').send(html.replace('</head>', boot + '</head>'));
+            }
+          }
+        } catch {}
+      }
+      res.redirect(target);
     } catch (e) { res.status(e.status || 500).type('text/html; charset=utf-8').send(ssoFail(e.status ? e.message : 'Lỗi hệ thống')); }
   });
   // Dashboard Tổng (KẺNG BBQ TỔNG) đọc số liệu tổng hợp, chỉ đọc, bằng khóa bí mật SYNC_SECRET. Edge Cache 30s (bỏ qua khi ?fresh=1).
@@ -228,7 +247,7 @@ export function createAdminApp(env = {}) {
     const a = String(req.headers['x-sync-secret'] || ''), b = env.SYNC_SECRET; let diff = a.length ^ b.length; for (let i = 0; i < b.length; i++) diff |= (a.charCodeAt(i) || 0) ^ b.charCodeAt(i);
     if (diff) throw new HttpError(403, 'Khóa bí mật không đúng');
     const days = Math.min(Math.max(Number(req.query.days) || 7, 1), 3660), fresh = req.query.fresh === '1';
-    const out = await edgeCacheJson(req.raw, req.waitUntil, `kho:sum:${days}`, 30, () => khoSummary(req.db, days), { bypass: fresh });
+    const out = await edgeCacheJson(req.raw, req.waitUntil, `kho:sum:${days}`, 300, () => khoSummary(req.db, days), { bypass: fresh, swrSec: 30 });
     res.json(out);
   });
   // Đẩy toàn bộ sản phẩm + phân loại sang KIỂM KHO CN (một chiều, bằng SYNC_SECRET). Chỉ admin bấm; KIỂM KHO CN thêm mới hoặc cập nhật theo mã hàng.

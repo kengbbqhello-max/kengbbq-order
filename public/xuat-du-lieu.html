@@ -41,9 +41,9 @@
   <section class="card">
     <h2>3. Tải về</h2>
     <div class="row" style="align-items:flex-end">
-      <div style="flex:0 0 auto"><label>Tiêu đề cột</label><select id="hdr"><option value="label">Tiếng Việt có dấu (dễ đọc)</option><option value="key">Mã cột không dấu (cho Python / BigQuery / Power BI)</option></select></div>
-      <div style="flex:0 0 auto"><button class="primary" id="xlsx">⬇️ Tải 1 file Excel (.xlsx) — mỗi hạng mục một tab</button></div>
-      <div style="flex:0 0 auto"><button id="dict">📖 Tải Từ điển dữ liệu (CSV)</button></div>
+      <div style="flex:0 1 auto;max-width:100%"><label>Tiêu đề cột</label><select id="hdr"><option value="label">Tiếng Việt có dấu (dễ đọc)</option><option value="key">Mã cột không dấu (cho Python / BigQuery / Power BI)</option></select></div>
+      <div style="flex:0 1 auto;max-width:100%"><button class="primary" id="xlsx" style="white-space:normal">⬇️ Tải 1 file Excel (.xlsx) — mỗi hạng mục một tab</button></div>
+      <div style="flex:0 1 auto;max-width:100%"><button id="dict" style="white-space:normal">📖 Tải Từ điển dữ liệu (CSV)</button></div>
     </div>
     <p id="prog"></p><progress id="bar" max="100" value="0" hidden></progress>
     <p class="muted">File Excel luôn có thêm 2 tab đầu: <b>Doc_me</b> (cách dùng, số dòng từng tab, khoảng ngày đã xuất) và <b>Tu_dien_du_lieu</b> (ý nghĩa, kiểu dữ liệu, cách tính của từng cột).</p>
