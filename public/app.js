@@ -168,7 +168,7 @@ export async function initPage() {
 
   const top = document.createElement('header');
   top.className = 'topbar';
-  top.innerHTML = `${brandHtml}<a class="icon-btn" href="/san-pham?low=1" style="margin-left:auto" aria-label="Cảnh báo hết hàng">${ic('bell')}<span class="dot" id="bellCount" hidden></span></a>`;
+  top.innerHTML = `${brandHtml}<div class="top-act"><a class="icon-btn" href="/san-pham?low=1" aria-label="Cảnh báo hết hàng">${ic('bell')}<span class="dot" id="bellCount" hidden></span></a><button class="icon-btn" data-logout aria-label="Đăng xuất">${ic('x')}</button></div>`;
 
   const bar = document.createElement('nav');
   bar.className = 'tabbar'; bar.setAttribute('aria-label', 'Menu nhanh');

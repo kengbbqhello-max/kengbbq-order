@@ -166,3 +166,13 @@ test('P2: khoSummary đếm đúng tổng thực >15 mặt hàng sắp hết & P
     globalThis.caches = prevCaches;
   }
 });
+
+test('mobile topbar Kho Tổng có nút Đăng xuất 1 chạm trong .top-act và sửa hover', async () => {
+  const { readFileSync } = await import('node:fs');
+  const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const style = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
+  assert.match(app, /<div class="top-act"><a class="icon-btn" href="\/san-pham\?low=1"[^>]*>.*<\/a><button class="icon-btn" data-logout/);
+  assert.match(style, /\.topbar \.top-act\s*\{/);
+  assert.match(style, /\.topbar \.icon-btn:hover\s*\{/);
+  assert.match(style, /\.tabbar button:not\(\.on\):hover\s*\{/);
+});
