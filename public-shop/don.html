@@ -37,7 +37,7 @@
   <aside><div class="sec-h"><h2>Lịch sử đặt hàng</h2><a href="/" class="btn sm primary">+ Đặt hàng</a></div><div id="olist"></div></aside>
 </div>
 <script type="module">
-import { $, api, vnd, esc, time, badge } from '/app.js';
+import { $, api, vnd, esc, time, badge, swrGet } from '/app.js';
 import { renderNav } from '/shell.js';
 renderNav('orders');
 const FLOW = ['cho_xac_nhan', 'da_xac_nhan', 'dang_giao', 'da_giao'], FLOW_LABEL = ['Chờ xác nhận', 'Đã xác nhận', 'Đang giao', 'Đã giao'];
@@ -60,11 +60,13 @@ async function showOrder(id) {
     ${changed ? '<p class="muted">Kho đã điều chỉnh số lượng giao theo thực tế, tổng tiền đã được tính lại.</p>' : ''}`;
 }
 async function loadList() {
-  const list = await api('/api/shop/orders');
-  const cur = new URLSearchParams(location.search).get('id');
-  $('#olist').innerHTML = list.map(o => `<div class="oc ${String(o.id) === cur ? 'on' : ''}" data-id="${o.id}" role="button" tabindex="0"><div><b>${esc(o.code)}</b><span class="muted">${time(o.created_at)}</span></div>
-    <div style="text-align:right"><b>${vnd(o.total)}</b>${badge(o.status)}</div></div>`).join('')
-    || '<div class="card empty">Chưa có đơn nào. <a href="/">Đặt hàng ngay →</a></div>';
+  const paintList = list => {
+    const cur = new URLSearchParams(location.search).get('id');
+    $('#olist').innerHTML = list.map(o => `<div class="oc ${String(o.id) === cur ? 'on' : ''}" data-id="${o.id}" role="button" tabindex="0"><div><b>${esc(o.code)}</b><span class="muted">${time(o.created_at)}</span></div>
+      <div style="text-align:right"><b>${vnd(o.total)}</b>${badge(o.status)}</div></div>`).join('')
+      || '<div class="card empty">Chưa có đơn nào. <a href="/">Đặt hàng ngay →</a></div>';
+  };
+  await swrGet('/api/shop/orders', { freshMs: 0, onData: paintList });
 }
 $('#olist').onclick = e => { const el = e.target.closest('[data-id]'); if (el) { const id = el.dataset.id; history.replaceState(null, '', '?id=' + id); document.querySelectorAll('#olist .oc').forEach(x => x.classList.toggle('on', x.dataset.id === id)); showOrder(id); scrollTo(0, 0); } };
 $('#olist').onkeydown = e => { if (e.key === 'Enter') e.target.click(); };

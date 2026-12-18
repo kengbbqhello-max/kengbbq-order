@@ -3,6 +3,7 @@
 import { createRouter } from './mini.js';
 import { HttpError, int, str, rateLimit } from './util.js';
 import { setupAuth, buildLines, insertOrder, itemsOf } from './core.js';
+import { signSession, cookieStr } from './session-cookie.js';
 
 const meCols = 'id, username, full_name, phone, address';
 
@@ -17,8 +18,10 @@ async function mine(db, id, customerId) {
 
 export function createShopApp(env = {}) {
   const app = createRouter();
+  const sessionSecret = env.SESSION_SECRET || env.SYNC_SECRET || '';
   const need = setupAuth(app, {
     cookie: 'ksid', roles: ['khach'], rememberDays: 365, home: () => '/',
+    sessionSecret, scope: 'order_shop',
     wrongAppMessage: () => 'Đây là web đặt hàng cho khách. Nhân viên vui lòng đăng nhập ở web quản trị.',
   });
 
@@ -31,7 +34,12 @@ export function createShopApp(env = {}) {
     if (!/^[0-9+ .-]{8,20}$/.test(phone)) throw new HttpError(400, 'Số điện thoại không hợp lệ');
     await db.run('UPDATE users SET full_name = ?, phone = ?, address = ? WHERE id = ?',
       str(b.full_name, 'tên người nhận', { required: true, max: 100 }), phone, str(b.address, 'địa chỉ giao hàng', { required: true, max: 300 }), req.user.id);
-    res.json(await db.get(`SELECT ${meCols} FROM users WHERE id = ?`, req.user.id));
+    const updated = await db.get(`SELECT ${meCols} FROM users WHERE id = ?`, req.user.id);
+    if (sessionSecret && req.sid && updated) {
+      const sv = await signSession(sessionSecret, 'order_shop', req.sid, { id: updated.id, username: updated.username, full_name: updated.full_name, role: req.user.role }, 180);
+      if (sv) res.setHeader('Set-Cookie', cookieStr('sc_ksid', sv, { secure: req.secure }));
+    }
+    res.json(updated);
   });
 
   // Khách thấy toàn bộ hàng đang bán, không thấy tồn kho. Đặt bao nhiêu cũng được: kho chốt số giao thực tế khi xác nhận.

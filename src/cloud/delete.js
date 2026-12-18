@@ -2,6 +2,7 @@
 // Mỗi mục xóa trong 1 transaction riêng: mục nào vi phạm quy tắc thì bị CHẶN kèm lý do, các mục khác vẫn xóa bình thường.
 import { HttpError, int, str } from './util.js';
 import { moveStock } from './core.js';
+import { markRevoked } from './session-cookie.js';
 
 const DEBT_ORDER = "status NOT IN ('cho_xac_nhan','da_huy')";
 const vnd = n => Number(n).toLocaleString('vi-VN') + ' ₫';
@@ -33,6 +34,7 @@ async function delCustomer(t, id, user) {
   if (debt > 0) throw new HttpError(409, `Còn công nợ ${vnd(debt)}. Thu hết nợ trước khi xóa`);
   await audit(t, user, 'xoa', 'customers', id, u.full_name, noHash(u)); // đơn cũ vẫn giữ tên khách, chỉ mất liên kết
   await t.run('DELETE FROM users WHERE id = ?', id);
+  markRevoked('order_shop', id);
   return u.full_name;
 }
 
@@ -104,6 +106,8 @@ async function delUser(t, id, user) {
   if (n > 0) throw new HttpError(409, `Đã lập ${n} đơn nhập. Hãy Khóa tài khoản thay vì xóa`);
   await audit(t, user, 'xoa', 'users', id, `${u.username} (${u.full_name})`, noHash(u));
   await t.run('DELETE FROM users WHERE id = ?', id);
+  markRevoked('order_admin', id);
+  markRevoked('order_shop', id);
   return u.username;
 }
 
@@ -164,7 +168,7 @@ export function registerDeleteRoutes(app, need, adminOnly) {
         await del('san_pham', 'DELETE FROM products');
         await del('phan_loai', 'DELETE FROM categories');
       }
-      if (scopes.has('khach')) await del('khach_hang', "DELETE FROM users WHERE role = 'khach'");
+      if (scopes.has('khach')) { await del('khach_hang', "DELETE FROM users WHERE role = 'khach'"); markRevoked('order_shop'); }
       if (scopes.has('ncc')) await del('nha_cung_cap', 'DELETE FROM suppliers');
       await audit(t, req.user, 'don_du_lieu', 'cleanup', null, [...scopes].join(', '), counts);
     });

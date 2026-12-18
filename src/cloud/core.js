@@ -1,5 +1,6 @@
 // Logic kho / đơn hàng / đăng nhập dùng chung cho 2 web (chuyển từ db.js + common.js bản SQLite, giữ nguyên nghiệp vụ).
 import { HttpError, int, dec, r3, str, vnDate, HASH_SQL, isBcrypt, rateLimit } from './util.js';
+import { signSession, verifySession, markRevoked, cookieStr } from './session-cookie.js';
 
 // ---------- kho ----------
 // Lấy hoặc tạo lô nhập của sản phẩm cho ngày hôm nay, cộng dồn số lượng nhập. SKU lô = SKU-YYMMDD.
@@ -100,17 +101,35 @@ export const itemsOf = (db, id) => db.all(`SELECT i.product_id, i.name, i.sku, i
 // ---------- đăng nhập bằng cookie phiên ----------
 // Mỗi web có tên cookie riêng và chỉ nhận một nhóm vai trò, nên tài khoản khách không đăng nhập được trang quản trị và ngược lại.
 // remember = false: cookie mất khi đóng trình duyệt (phiên phía server 1 ngày).
-export function setupAuth(app, { cookie, roles, rememberDays, home, wrongAppMessage }) {
+export function setupAuth(app, { cookie, roles, rememberDays, home, wrongAppMessage, sessionSecret = '', scope = '' }) {
   const cookieRe = new RegExp(`(?:^|;\\s*)${cookie}=([a-f0-9]{64})`);
+  const scName = `sc_${cookie}`;
+  const scRe = new RegExp(`(?:^|;\\s*)${scName}=([^;\\s]+)`);
+  const scScope = scope || `order_${cookie}`;
 
-  app.use(async req => {
-    const sid = cookieRe.exec(req.headers.cookie || '')?.[1];
+  app.use(async (req, res) => {
+    const rawCk = req.headers.cookie || '';
+    const sid = cookieRe.exec(rawCk)?.[1];
     if (!sid) return;
     req.sid = sid;
     if (['/api/auth/login', '/api/auth/logout', '/sso'].includes(req.path) || req.path.startsWith('/api/public/') || req.path.startsWith('/internal/')) return;
+    const scVal = scRe.exec(rawCk)?.[1] || '';
+    const forceDb = req.path === '/api/auth/me' || req.path === '/api/auth/password';
+    if (!forceDb && sessionSecret && scVal) {
+      const cached = await verifySession(sessionSecret, scScope, sid, scVal);
+      if (cached && roles.includes(cached.role)) { req.user = cached; return; }
+    }
     const u = await req.db.get(`SELECT u.id, u.username, u.full_name, u.role FROM sessions s JOIN users u ON u.id = s.user_id
                                 WHERE s.token = ? AND s.expires_at > now() AND u.active = 1`, sid);
-    if (u && roles.includes(u.role)) req.user = u;
+    if (u && roles.includes(u.role)) {
+      req.user = u;
+      if (sessionSecret) {
+        const sv = await signSession(sessionSecret, scScope, sid, u, 180);
+        if (sv) res.setHeader('Set-Cookie', cookieStr(scName, sv, { secure: req.secure }));
+      }
+    } else if (scVal) {
+      res.setHeader('Set-Cookie', cookieStr(scName, '', { maxAge: 0, secure: req.secure }));
+    }
   });
 
   const need = (...allowed) => req => {
@@ -133,12 +152,18 @@ export function setupAuth(app, { cookie, roles, rememberDays, home, wrongAppMess
     await db.run('DELETE FROM sessions WHERE expires_at < now()');
     await db.run('INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, now() + make_interval(days => ?))', token, u.id, days);
     res.setHeader('Set-Cookie', `${cookie}=${token}; HttpOnly; SameSite=Lax; Path=/${remember ? `; Max-Age=${days * 86400}` : ''}${req.secure ? '; Secure' : ''}`);
-    res.json({ user: { id: u.id, username: u.username, full_name: u.full_name, role: u.role }, home: home(u.role) });
+    const slim = { id: u.id, username: u.username, full_name: u.full_name, role: u.role };
+    if (sessionSecret) {
+      const sv = await signSession(sessionSecret, scScope, token, slim, 180);
+      if (sv) res.setHeader('Set-Cookie', cookieStr(scName, sv, { ...(remember ? { maxAge: 180 } : {}), secure: req.secure }));
+    }
+    res.json({ user: slim, home: home(u.role) });
   });
 
   app.post('/api/auth/logout', async (req, res) => {
     if (req.sid) await req.db.run('DELETE FROM sessions WHERE token = ?', req.sid);
     res.setHeader('Set-Cookie', `${cookie}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+    res.setHeader('Set-Cookie', cookieStr(scName, '', { maxAge: 0, secure: req.secure }));
     res.json({ ok: true });
   });
 
@@ -154,6 +179,11 @@ export function setupAuth(app, { cookie, roles, rememberDays, home, wrongAppMess
       await t.run(`UPDATE users SET password_hash = ${HASH_SQL} WHERE id = ?`, pw, req.user.id);
       await t.run('DELETE FROM sessions WHERE user_id = ? AND token <> ?', req.user.id, req.sid);
     });
+    markRevoked(scScope, req.user.id);
+    if (sessionSecret && req.sid) {
+      const sv = await signSession(sessionSecret, scScope, req.sid, req.user, 180);
+      if (sv) res.setHeader('Set-Cookie', cookieStr(scName, sv, { secure: req.secure }));
+    }
     res.json({ ok: true });
   });
 

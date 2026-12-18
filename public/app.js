@@ -44,6 +44,53 @@ export const payBadge = (total, paid) => paid >= total ? '<span class="badge ok"
   : paid > 0 ? `<span class="badge warn">Còn nợ ${vnd(total - paid)}</span>` : `<span class="badge bad">Chưa thanh toán</span>`;
 export const ROLE = { admin: 'Admin', kho: 'Quản lý kho', nhan_vien: 'Nhân viên', khach: 'Khách hàng' };
 
+const SWR_PREF = 'swr:v1:', SWR_MAX = 250 * 1024;
+let swrUid = '';
+const swrInflight = new Map();
+export const setSwrUser = uid => { swrUid = String(uid || ''); };
+const swrKey = p => `${SWR_PREF}${swrUid || '0'}:${p}`;
+const swrRead = k => { try { const r = sessionStorage.getItem(k); return r ? JSON.parse(r) : null; } catch { return null; } };
+const swrWrite = (k, d) => {
+  try {
+    const raw = JSON.stringify({ t: Date.now(), d });
+    if (raw.length > SWR_MAX) return;
+    try { sessionStorage.setItem(k, raw); } catch {
+      const ks = Object.keys(sessionStorage).filter(x => x.startsWith(SWR_PREF)).map(x => ({ x, t: swrRead(x)?.t || 0 })).sort((a, b) => a.t - b.t);
+      for (const it of ks.slice(0, Math.max(1, Math.ceil(ks.length / 2)))) sessionStorage.removeItem(it.x);
+      try { sessionStorage.setItem(k, raw); } catch {}
+    }
+  } catch {}
+};
+export const clearSwrCache = () => {
+  swrInflight.clear();
+  try { Object.keys(sessionStorage).filter(k => k.startsWith(SWR_PREF)).forEach(k => sessionStorage.removeItem(k)); } catch {}
+};
+export const clearAllClientCache = () => {
+  swrUid = '';
+  clearSwrCache();
+  try { sessionStorage.removeItem('me:v1'); sessionStorage.removeItem('alerts:v1'); localStorage.removeItem('shop:in'); } catch {}
+};
+const swrSkip = p => !p.startsWith('/api/') || p.startsWith('/api/auth/') || p.startsWith('/api/products/lookup/');
+export async function swrGet(path, { freshMs = 10_000, onData } = {}) {
+  if (swrSkip(path)) { const d = await api(path); onData?.(d, false); return d; }
+  const k = swrKey(path), hit = swrRead(k);
+  if (hit) {
+    onData?.(hit.d, true);
+    if (freshMs > 0 && Date.now() - hit.t < freshMs) { onData?.(hit.d, false); return hit.d; }
+  }
+  const req = swrInflight.get(k) || api(path).then(d => { swrWrite(k, d); return d; }).finally(() => swrInflight.delete(k));
+  swrInflight.set(k, req);
+  try { const fresh = await req; onData?.(fresh, false); return fresh; }
+  catch (e) { if (hit) return hit.d; throw e; }
+}
+export function swrPrefetch(path, freshMs = 10_000) {
+  if (swrSkip(path)) return;
+  const k = swrKey(path), hit = swrRead(k);
+  if ((hit && Date.now() - hit.t < freshMs) || swrInflight.has(k)) return;
+  const req = api(path).then(d => { swrWrite(k, d); return d; }).catch(() => null).finally(() => swrInflight.delete(k));
+  swrInflight.set(k, req);
+}
+
 let redirecting401 = false;
 export async function api(path, { method = 'GET', body } = {}) {
   const res = await fetch(path, {
@@ -51,12 +98,14 @@ export async function api(path, { method = 'GET', body } = {}) {
     body: body ? JSON.stringify(body) : undefined,
   });
   if (res.status === 401 && !path.startsWith('/api/public') && !path.startsWith('/api/auth/login')) {
-    try { sessionStorage.removeItem('me:v1'); localStorage.removeItem('shop:in'); sessionStorage.setItem('shop:401', String(Date.now())); } catch {}
+    clearAllClientCache();
+    try { sessionStorage.setItem('shop:401', String(Date.now())); } catch {}
     if (!redirecting401) { redirecting401 = true; location.replace('/dang-nhap'); }
     throw new Error('Vui lòng đăng nhập');
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'Có lỗi xảy ra');
+  if (method !== 'GET') { clearSwrCache(); try { sessionStorage.removeItem('alerts:v1'); } catch {} }
   return data;
 }
 
@@ -154,6 +203,7 @@ export async function initPage() {
     user = fresh.user;
     if (!checkRole(user)) return user;
   }
+  setSwrUser(user.id);
   const items = MENU.filter(m => m[3].includes(user.role));
   const link = ([href, ic, label]) => `<a href="${href}" class="${curPath === href || (href === '/xuat-du-lieu' && curPath === '/nhap-file') ? 'on' : ''}"><span class="ic">${gi(ic)}</span><span class="lbl">${label}</span></a>`;
   const tabs = items.slice(0, 4), inTabs = tabs.some(m => m[0] === curPath);
@@ -206,11 +256,29 @@ export async function initPage() {
     });
     document.head.append(sr);
   }
+  const hasSpec = !!HTMLScriptElement.supports?.('speculationrules');
+  const pfHref = new Set();
+  const PAGE_APIS = { '/dashboard': ['/api/dashboard'], '/san-pham': ['/api/products?all=1', '/api/categories'], '/don-hang': ['/api/orders'], '/nhap-hang': ['/api/stock-ins'], '/kho': ['/api/stock-moves'], '/ton-kho': ['/api/products?all=1'], '/khach-hang': ['/api/customers'], '/nha-cung-cap': ['/api/suppliers'], '/nguoi-dung': ['/api/users'] };
+  const warmNav = a => {
+    const href = a?.getAttribute('href') || '';
+    if (!href.startsWith('/') || href.startsWith('/api/')) return;
+    const base = href.split('?')[0];
+    if (!hasSpec && !pfHref.has(href)) {
+      pfHref.add(href);
+      const l = document.createElement('link'); l.rel = 'prefetch'; l.href = href; document.head.append(l);
+    }
+    for (const p of PAGE_APIS[base] || []) swrPrefetch(p);
+  };
+  let navT;
+  const navSel = '.side a, .tabbar a, dialog.sheet a';
+  document.addEventListener('pointerenter', e => { const a = e.target.closest?.(navSel); if (!a) return; clearTimeout(navT); navT = setTimeout(() => warmNav(a), 65); }, true);
+  document.addEventListener('pointerleave', e => { if (e.target.closest?.(navSel)) clearTimeout(navT); }, true);
+  document.addEventListener('touchstart', e => { const a = e.target.closest?.(navSel); if (a) warmNav(a); }, { passive: true, capture: true });
   document.addEventListener('click', safe(async e => {
     const t = e.target.closest('[data-pw],[data-logout],[data-more],[data-close]'); if (!t) return;
     if (t.hasAttribute('data-more')) return sheet.showModal();
     if (t.hasAttribute('data-close')) return sheet.close();
-    if (t.hasAttribute('data-logout')) { sessionStorage.removeItem('me:v1'); sessionStorage.removeItem('alerts:v1'); await api('/api/auth/logout', { method: 'POST' }); location.href = '/dang-nhap'; return; }
+    if (t.hasAttribute('data-logout')) { clearAllClientCache(); await api('/api/auth/logout', { method: 'POST' }); location.href = '/dang-nhap'; return; }
     const old_password = prompt('Mật khẩu hiện tại:'); if (!old_password) return;
     const new_password = prompt('Mật khẩu mới (tối thiểu 6 ký tự):'); if (!new_password) return;
     await api('/api/auth/password', { method: 'POST', body: { old_password, new_password } });

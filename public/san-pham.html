@@ -71,8 +71,7 @@ const canEdit = ['admin', 'kho'].includes(me.role);
 if (canEdit) document.querySelectorAll('.editor').forEach(el => (el.hidden = false));
 let allProducts = [], list = [], editing = null, cats = [], catMap = new Map();
 const catOf = id => catMap.get(id);
-async function loadCats() {
-  cats = await api('/api/categories');
+function renderCatsUI() {
   catMap = new Map(cats.map(c => [c.id, c.name]));
   const keep = $('#cat').value;
   $('#cat').innerHTML = '<option value="">Tất cả</option><option value="0">Chưa phân loại</option>' + cats.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
@@ -82,6 +81,10 @@ async function loadCats() {
     <td style="text-align:right;white-space:nowrap"><span class="mv"><button class="sm" data-cmv="-1" data-cid="${c.id}" aria-label="Đưa ${esc(c.name)} lên" ${i ? '' : 'disabled'}>▲</button><button class="sm" data-cmv="1" data-cid="${c.id}" aria-label="Đưa ${esc(c.name)} xuống" ${i < cats.length - 1 ? '' : 'disabled'}>▼</button></span>
       <button class="sm" data-ren="${c.id}">Đổi tên</button> <button class="sm danger" data-delcat="${c.id}">Xóa</button></td></tr>`).join('')
     || '<tr><td colspan="3" class="empty">Chưa có phân loại nào</td></tr>';
+}
+async function loadCats() {
+  cats = await api('/api/categories');
+  renderCatsUI();
 }
 // Tạo phân loại mới, trả về phân loại vừa tạo.
 async function createCat(name) {
@@ -130,10 +133,19 @@ const load = safe(async () => {
 const move = safe(async (id, d) => {
   const p = list.find(x => x.id === id), g = list.filter(x => x.category_id === p.category_id), i = g.indexOf(p);
   if (!g[i + d]) return;
+  const other = g[i + d];
   [g[i], g[i + d]] = [g[i + d], g[i]];
-  await api('/api/products/reorder', { method: 'POST', body: { ids: g.map(x => x.id) } });
-  await load();
-  document.querySelector(`[data-mv="${d}"][data-id="${id}"]`)?.focus(); // giữ con trỏ để bấm tiếp
+  const ai = allProducts.indexOf(p), bi = allProducts.indexOf(other);
+  if (ai >= 0 && bi >= 0) [allProducts[ai], allProducts[bi]] = [allProducts[bi], allProducts[ai]];
+  renderList();
+  document.querySelector(`[data-mv="${d}"][data-id="${id}"]`)?.focus();
+  try {
+    await api('/api/products/reorder', { method: 'POST', body: { ids: g.map(x => x.id) } });
+  } catch (e) {
+    if (ai >= 0 && bi >= 0) [allProducts[ai], allProducts[bi]] = [allProducts[bi], allProducts[ai]];
+    renderList();
+    throw e;
+  }
 });
 
 function openForm(p) {
@@ -157,7 +169,8 @@ $('#f').onsubmit = safe(async e => {
 $('#cancel').onclick = () => $('#dlg').close();
 $('#addBtn').onclick = () => openForm(null);
 $('#list').onclick = e => {
-  const d = e.target.dataset;
+  const btn = e.target.closest('[data-edit],[data-mv]'); if (!btn) return;
+  const d = btn.dataset;
   if (d.edit) openForm(list.find(p => p.id == d.edit));
   if (d.mv) move(Number(d.id), Number(d.mv));
 };
@@ -172,11 +185,22 @@ $('#kkBtn').onclick = safe(async () => { if (!confirm('Gửi toàn bộ sản ph
 $('#catClose').onclick = () => $('#catDlg').close();
 $('#catForm').onsubmit = safe(async e => { e.preventDefault(); await createCat($('#catName').value); $('#catName').value = ''; });
 $('#catList').onclick = safe(async e => {
-  const ren = Number(e.target.dataset.ren), del = Number(e.target.dataset.delcat), cmv = Number(e.target.dataset.cmv);
-  if (cmv) { // đổi thứ tự phân loại
-    const ids = cats.map(c => c.id), i = ids.indexOf(Number(e.target.dataset.cid));
-    [ids[i], ids[i + cmv]] = [ids[i + cmv], ids[i]];
-    await api('/api/categories/reorder', { method: 'POST', body: { ids } });
+  const btn = e.target.closest('[data-ren],[data-delcat],[data-cmv]'); if (!btn) return;
+  const ren = Number(btn.dataset.ren), del = Number(btn.dataset.delcat), cmv = Number(btn.dataset.cmv);
+  if (cmv) { // đổi thứ tự phân loại (optimistic + rollback)
+    const i = cats.findIndex(c => c.id === Number(btn.dataset.cid));
+    if (i < 0 || !cats[i + cmv]) return;
+    [cats[i], cats[i + cmv]] = [cats[i + cmv], cats[i]];
+    renderCatsUI();
+    try {
+      await api('/api/categories/reorder', { method: 'POST', body: { ids: cats.map(c => c.id) } });
+      await load();
+    } catch (err) {
+      [cats[i], cats[i + cmv]] = [cats[i + cmv], cats[i]];
+      renderCatsUI();
+      throw err;
+    }
+    return;
   } else if (ren) {
     const name = prompt('Tên mới:', catOf(ren)); if (!name?.trim()) return;
     await api('/api/categories/' + ren, { method: 'PATCH', body: { name } });

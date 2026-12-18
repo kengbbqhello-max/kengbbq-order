@@ -1,5 +1,5 @@
 // Khung chung của CHI NHÁNH ORDER: logo + menu trên máy tính, thanh tab dưới trên điện thoại.
-import { $, api, ic, gi } from '/app.js';
+import { $, api, ic, gi, clearAllClientCache, swrPrefetch } from '/app.js';
 
 export const SHOP_NAME = 'CHI NHÁNH ORDER';
 export const cartCount = () => JSON.parse(localStorage.getItem('cart') || '[]').reduce((s, [, q]) => s + q, 0);
@@ -25,6 +25,12 @@ export function renderNav(active) {
   if (!bar) { bar = document.createElement('nav'); bar.id = 'tabbar'; bar.className = 'tabbar'; bar.setAttribute('aria-label', 'Menu nhanh'); document.body.append(bar); }
   bar.innerHTML = ITEMS.map(([href, ic, label, key]) => `<a href="${href}" class="${key === active ? 'on' : ''}" ${key === active ? 'aria-current="page"' : ''}>
     <span class="ic">${gi(ic)}${key === 'cart' ? badge : ''}</span><span class="lbl">${label}</span></a>`).join('');
+  if (HTMLScriptElement.supports?.('speculationrules') && !document.querySelector('script[type="speculationrules"]')) {
+    const sr = document.createElement('script');
+    sr.type = 'speculationrules';
+    sr.textContent = JSON.stringify({ prerender: [{ where: { and: [{ href_matches: '/*' }, { not: { href_matches: '/dang-nhap*' } }, { not: { href_matches: '/api/*' } }] }, eagerness: 'moderate' }] });
+    document.head.append(sr);
+  }
 }
 
 export function updateNavBadge(n = cartCount()) {
@@ -40,8 +46,18 @@ export function updateNavBadge(n = cartCount()) {
 }
 
 export async function logout() {
-  try { localStorage.removeItem('shop:in'); sessionStorage.removeItem('shop:401'); } catch {}
+  clearAllClientCache();
+  try { sessionStorage.removeItem('shop:401'); } catch {}
   await api('/api/auth/logout', { method: 'POST' });
   location.href = '/dang-nhap';
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-logout]')) logout(); });
+let pfT;
+const warmShop = a => {
+  const h = a?.getAttribute('href') || '';
+  if (h === '/don') swrPrefetch('/api/shop/orders', 5_000);
+  else if (h === '/' || h.startsWith('/#')) swrPrefetch('/api/shop/products', 10_000);
+};
+document.addEventListener('pointerenter', e => { const a = e.target.closest?.('.s-nav a, #tabbar a'); if (!a) return; clearTimeout(pfT); pfT = setTimeout(() => warmShop(a), 65); }, true);
+document.addEventListener('pointerleave', e => { if (e.target.closest?.('.s-nav a, #tabbar a')) clearTimeout(pfT); }, true);
+document.addEventListener('touchstart', e => { const a = e.target.closest?.('.s-nav a, #tabbar a'); if (a) warmShop(a); }, { passive: true, capture: true });

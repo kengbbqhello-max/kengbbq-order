@@ -69,27 +69,47 @@
 <div id="bar"><button class="primary" id="next" type="button"></button></div>
 
 <script type="module">
-import { $, api, vnd, esc, toast, safe, norm } from '/app.js';
+import { $, api, vnd, esc, toast, safe, norm, swrGet, setSwrUser } from '/app.js';
 import { catImgUrl } from '/anh-pl.js';
 import { renderNav, updateNavBadge } from '/shell.js';
 
-let me, products;
+let me, products = [], prodMap = new Map(), groups = [], groupCounts = new Map();
+const catOf = p => p.category || 'Sản phẩm khác';
+const rebuildCatalog = list => {
+  products = list;
+  prodMap = new Map(products.map(p => [p.id, Object.assign(p, { _n: norm(p.name) })]));
+  groups = [...new Set(products.map(catOf))];
+  groupCounts = new Map([['', products.length]]);
+  for (const p of products) { const g = catOf(p); groupCounts.set(g, (groupCounts.get(g) || 0) + 1); }
+};
+let booted = false;
+const onBgUpdate = (nextMe, nextProds) => {
+  if (!booted) return;
+  if (nextMe) { me = nextMe; setSwrUser(me.id); renderHeader(); }
+  if (nextProds) { rebuildCatalog(nextProds); renderCats(); renderGrid(); renderCart(); }
+};
 try {
   if (localStorage.getItem('shop:in')) {
-    [me, products] = await Promise.all([api('/api/shop/me'), api('/api/shop/products')]);
+    let resolved = false;
+    const pMe = new Promise((ok, fail) => {
+      swrGet('/api/shop/me', { freshMs: 10_000, onData(d, stale) { if (!stale && resolved) onBgUpdate(d, null); ok(d); } }).catch(fail);
+    });
+    const pPr = new Promise((ok, fail) => {
+      swrGet('/api/shop/products', { freshMs: 10_000, onData(d, stale) { if (!stale && resolved) onBgUpdate(null, d); ok(d); } }).catch(fail);
+    });
+    [me, products] = await Promise.all([pMe, pPr]);
+    resolved = true;
+    setSwrUser(me.id);
   } else {
     me = await api('/api/shop/me');
+    setSwrUser(me.id);
     try { localStorage.setItem('shop:in', '1'); } catch {}
-    products = await api('/api/shop/products');
+    products = await swrGet('/api/shop/products', { freshMs: 10_000 });
   }
 } catch { await new Promise(() => {}); }
-const prodMap = new Map(products.map(p => [p.id, Object.assign(p, { _n: norm(p.name) })]));
+rebuildCatalog(products);
 const cart = new Map(JSON.parse(localStorage.getItem('cart') || '[]')); // product_id -> qty
 for (const id of cart.keys()) if (!prodMap.has(id)) cart.delete(id);
-const catOf = p => p.category || 'Sản phẩm khác';
-const groups = [...new Set(products.map(catOf))]; // đúng thứ tự kho đã sắp xếp
-const groupCounts = new Map([['', products.length]]);
-for (const p of products) { const g = catOf(p); groupCounts.set(g, (groupCounts.get(g) || 0) + 1); }
 let curCat = ''; // '' = tất cả phân loại
 const hasProfile = () => me.phone && me.address;
 
@@ -241,6 +261,7 @@ $('#checkout').onsubmit = async e => {
 
 $('#pname').value = me.full_name; $('#pphone').value = me.phone; $('#paddr').value = me.address;
 $('#profileHint').textContent = hasProfile() ? 'Nhập một lần, các lần đặt sau hệ thống tự dùng lại.' : 'Chào mừng! Nhập thông tin giao hàng một lần để bắt đầu đặt hàng.';
+booted = true;
 show(location.hash.slice(1) || 'shop');
 </script>
 </body>
