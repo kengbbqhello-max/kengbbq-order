@@ -2,6 +2,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { newEnv, ADMIN_PASSWORD } from './cloud-harness.js';
 import { ensureLot, applyOrderStock, insertOrder } from '../src/cloud/core.js';
+import { clearRevokeCache, syncRevocations } from '../src/cloud/session-cookie.js';
 
 let env;
 before(async () => { env = await newEnv(); });
@@ -117,4 +118,43 @@ test('Gói C Kho Tổng: /api/auth/session trả 200 không lỗi 401 & applyOrd
   }
   const rem = await env.db.all("SELECT stock FROM products WHERE sku LIKE 'BATCH%' ORDER BY sku");
   assert.deepEqual(rem.map(r => Number(r.stock)), [7.5, 7.5, 7.5, 7.5, 7.5]);
+});
+
+test('Thu hồi phiên xuyên isolate Kho Tổng: POST chặn ngay 401, GET chặn sau sync app_session_revokes', async () => {
+  await env.db.run('CREATE TABLE IF NOT EXISTS app_session_revokes (scope text NOT NULL, user_id int NOT NULL DEFAULT 0, revoked_at bigint NOT NULL, PRIMARY KEY (scope, user_id))');
+  const admLogin = await env.fetch(env.base + '/api/auth/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'admin', password: ADMIN_PASSWORD }),
+  });
+  const admSid = admLogin.headers.getSetCookie().find(c => c.startsWith('sid=')).split(';')[0];
+  const created = await (await env.fetch(env.base + '/api/users', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: admSid },
+    body: JSON.stringify({ username: 'nv_rev', password: 'matkhau1', full_name: 'NV Revoke', role: 'nhan_vien' }),
+  })).json();
+  const nvLogin = await env.fetch(env.base + '/api/auth/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username: 'nv_rev', password: 'matkhau1' }),
+  });
+  const nvCookies = nvLogin.headers.getSetCookie();
+  const nvSid = nvCookies.find(c => c.startsWith('sid=')).split(';')[0];
+  const nvSc = nvCookies.find(c => c.startsWith('sc_sid=')).split(';')[0];
+
+  // Admin khóa nv_rev -> xóa phiên & ghi app_session_revokes
+  const ban = await env.fetch(env.base + '/api/users/' + created.id, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json', Cookie: admSid },
+    body: JSON.stringify({ active: false }),
+  });
+  assert.equal(ban.status, 200);
+  // Mô phỏng Worker isolate khác (RAM sạch)
+  clearRevokeCache();
+  // Request ghi (POST) phải bị chặn 401 ngay lập tức
+  const postRes = await env.fetch(env.base + '/api/customers', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: `${nvSid}; ${nvSc}` },
+    body: JSON.stringify({ full_name: 'Khach lau' }),
+  });
+  assert.equal(postRes.status, 401);
+  // Sau sync app_session_revokes -> GET cũng bị chặn 401
+  await syncRevocations(env.db, 'order_admin', { force: true });
+  const getRes = await env.fetch(env.base + '/api/products', { headers: { Cookie: `${nvSid}; ${nvSc}` } });
+  assert.equal(getRes.status, 401);
 });

@@ -13,7 +13,7 @@ import { registerProductImportRoutes } from './product-import.js';
 import { registerEditRoutes } from './edit-orders.js';
 import { verifySsoWeb, ssoFail } from './sso.js';
 import { khoSummary } from './summary.js';
-import { signSession, markRevoked, cookieStr } from './session-cookie.js';
+import { signSession, persistRevoke, cookieStr } from './session-cookie.js';
 
 const ROLES = ['admin', 'kho', 'nhan_vien'];          // nhân sự nội bộ: chỉ những vai trò này vào được web quản trị
 const ALL_ROLES = [...ROLES, 'khach'];
@@ -323,7 +323,7 @@ export function createAdminApp(env = {}) {
       await t.run(`UPDATE users SET password_hash = ${HASH_SQL} WHERE id = ?`, pw, c.id);
       await t.run('DELETE FROM sessions WHERE user_id = ?', c.id);
     });
-    markRevoked('order_shop', c.id);
+    await persistRevoke(db, 'order_shop', c.id);
     res.json(await getCustomer(db, c.id));
   });
   app.patch('/api/customers/:id', need('admin', 'nhan_vien'), async (req, res) => {
@@ -331,6 +331,7 @@ export function createAdminApp(env = {}) {
     await db.run('UPDATE users SET full_name = ?, phone = ?, address = ? WHERE id = ?', c.full_name, c.phone, c.address, id);
     if (isBoss(req.user) && req.body && 'kk_branch_id' in req.body) // chi nhánh số mấy bên KIỂM KHO CN (trống = không in QR)
       await db.run('UPDATE users SET kk_branch_id = ? WHERE id = ?', req.body.kk_branch_id === '' || req.body.kk_branch_id == null ? null : int(req.body.kk_branch_id, 'chi nhánh KIỂM KHO', 1), id);
+    await persistRevoke(db, 'order_shop', id);
     res.json(await getCustomer(db, id));
   });
   app.get('/api/customers/:id', need('admin', 'nhan_vien'), async (req, res) => {
@@ -431,8 +432,7 @@ export function createAdminApp(env = {}) {
       if (pw) await t.run(`UPDATE users SET password_hash = ${HASH_SQL} WHERE id = ?`, pw, id);
       if (!active || b.password || (b.role && b.role !== u.role)) await t.run('DELETE FROM sessions WHERE user_id = ?', id);
     });
-    markRevoked('order_admin', id);
-    markRevoked('order_shop', id);
+    await Promise.all([persistRevoke(db, 'order_admin', id), persistRevoke(db, 'order_shop', id)]);
     res.json(await db.get(`SELECT ${userCols} FROM users WHERE id = ?`, id));
   });
 

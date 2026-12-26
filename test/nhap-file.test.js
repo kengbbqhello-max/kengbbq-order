@@ -62,3 +62,16 @@ test('nhập file: ngừng bán, mã vạch trùng, giới hạn dòng và quy�
   assert.equal((await imp([{ sku: 'A' }], false, nv)).status, 403, 'nhân viên bán hàng không được nhập file');
   assert.equal((await imp([{ sku: 'A' }], false, '')).status, 401);
 });
+
+test('nhập file: sản phẩm có barcode trùng sku khi đổi barcode không làm rò trùng sku ở dòng sau', async () => {
+  await call('/api/products', { method: 'POST', cookie: admin, body: { sku: 'SAME1', barcode: 'SAME1', name: 'Món trùng mã', unit: 'kg', price: 100, cost: 50, low_stock: 0 } });
+  const r = await imp([
+    { sku: 'SAME1', barcode: 'BC-NEW-1' },
+    { sku: 'OTHER1', name: 'Món khác', unit: 'kg', price: 120, barcode: 'SAME1' },
+  ], true);
+  assert.equal(r.status, 200, 'không được văng lỗi 500 PG unique');
+  assert.deepEqual(r.data.rows.map(x => x.action), ['sua', 'loi']);
+  assert.match(r.data.rows[1].error, /đã được dùng/);
+  assert.equal((await prod('SAME1')).barcode, 'BC-NEW-1');
+  assert.equal(await prod('OTHER1'), undefined);
+});

@@ -1,6 +1,6 @@
 // Logic kho / đơn hàng / đăng nhập dùng chung cho 2 web (chuyển từ db.js + common.js bản SQLite, giữ nguyên nghiệp vụ).
 import { HttpError, int, dec, r3, str, vnDate, HASH_SQL, isBcrypt, rateLimit } from './util.js';
-import { signSession, verifySession, markRevoked, cookieStr } from './session-cookie.js';
+import { signSession, verifySession, persistRevoke, syncRevocations, cookieStr } from './session-cookie.js';
 
 // ---------- kho ----------
 // Lấy hoặc tạo lô nhập của sản phẩm cho ngày hôm nay, cộng dồn số lượng nhập. SKU lô = SKU-YYMMDD.
@@ -151,8 +151,9 @@ export function setupAuth(app, { cookie, roles, rememberDays, home, wrongAppMess
     req.sid = sid;
     if (['/api/auth/login', '/api/auth/logout', '/sso'].includes(req.path) || req.path.startsWith('/api/public/') || req.path.startsWith('/internal/')) return;
     const scVal = scRe.exec(rawCk)?.[1] || '';
-    const forceDb = req.path === '/api/auth/me' || req.path === '/api/auth/session' || req.path === '/api/auth/password';
+    const forceDb = (req.method !== 'GET' && req.method !== 'HEAD') || req.path === '/api/auth/me' || req.path === '/api/auth/session' || req.path === '/api/auth/password';
     if (!forceDb && sessionSecret && scVal) {
+      await syncRevocations(req.db, scScope, { request: req.raw, waitUntil: req.waitUntil });
       const cached = await verifySession(sessionSecret, scScope, sid, scVal);
       if (cached && roles.includes(cached.role)) { req.user = cached; return; }
     }
@@ -198,7 +199,10 @@ export function setupAuth(app, { cookie, roles, rememberDays, home, wrongAppMess
   });
 
   app.post('/api/auth/logout', async (req, res) => {
-    if (req.sid) await req.db.run('DELETE FROM sessions WHERE token = ?', req.sid);
+    if (req.sid) {
+      const row = await req.db.get('DELETE FROM sessions WHERE token = ? RETURNING user_id', req.sid);
+      if (row?.user_id) await persistRevoke(req.db, scScope, row.user_id);
+    }
     res.setHeader('Set-Cookie', `${cookie}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
     res.setHeader('Set-Cookie', cookieStr(scName, '', { maxAge: 0, secure: req.secure }));
     res.json({ ok: true });
@@ -219,7 +223,7 @@ export function setupAuth(app, { cookie, roles, rememberDays, home, wrongAppMess
       await t.run(`UPDATE users SET password_hash = ${HASH_SQL} WHERE id = ?`, pw, req.user.id);
       await t.run('DELETE FROM sessions WHERE user_id = ? AND token <> ?', req.user.id, req.sid);
     });
-    markRevoked(scScope, req.user.id);
+    await persistRevoke(db, scScope, req.user.id);
     if (sessionSecret && req.sid) {
       const sv = await signSession(sessionSecret, scScope, req.sid, req.user, 180);
       if (sv) res.setHeader('Set-Cookie', cookieStr(scName, sv, { secure: req.secure }));

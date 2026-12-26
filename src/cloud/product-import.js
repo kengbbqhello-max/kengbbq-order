@@ -18,7 +18,11 @@ export function registerProductImportRoutes(app, need, productInput) {
     if (rows.length > MAX_ROWS) throw new HttpError(400, `Mỗi lần nhập tối đa ${MAX_ROWS} dòng (file có ${rows.length}). Hãy chia nhỏ file.`);
     const out = [], seen = new Set();
     const processRows = async t => {
-      // Nạp trước 3 bảng: preview không mở transaction/FOR UPDATE lock, apply giảm từ ~2500 → ~3 truy vấn đọc.
+      if (apply) {
+        const skus = [...new Set(rows.map(r => (r?.sku == null ? '' : String(r.sku).trim())).filter(Boolean))];
+        if (skus.length) await t.all('SELECT id FROM products WHERE sku = ANY(?::text[]) ORDER BY id FOR UPDATE', skus);
+      }
+      // Nạp trước 3 bảng: preview không mở transaction/FOR UPDATE lock, apply đã khóa dòng sản phẩm ở trên nên tồn kho luôn mới nhất.
       const [catList, prodList, lotList] = await Promise.all([
         t.all('SELECT id, name FROM categories'),
         t.all('SELECT * FROM products'),
@@ -75,7 +79,7 @@ export function registerProductImportRoutes(app, need, productInput) {
             else if (b.category_id !== undefined && p.category_id !== old.category_id) line.changes.push('Phân loại: đổi');
             if (target !== null && target !== old.stock) line.changes.push(`Tồn kho: ${old.stock} → ${target}`);
             line.action = line.changes.length ? 'sua' : 'khong_doi';
-            if (old.barcode && old.barcode !== p.barcode && ctx.prodKeys.get(old.barcode) === old.id) ctx.prodKeys.delete(old.barcode);
+            if (old.barcode && old.barcode !== p.barcode && old.barcode !== old.sku && ctx.prodKeys.get(old.barcode) === old.id) ctx.prodKeys.delete(old.barcode);
             if (p.barcode) ctx.prodKeys.set(p.barcode, old.id);
             if (apply && line.changes.length) {
               if (newCat) { p.category_id = cats.get(newCat.toLowerCase()) ?? (await t.insert('INSERT INTO categories (name) VALUES (?)', newCat)); cats.set(newCat.toLowerCase(), p.category_id); ctx.catIds.add(p.category_id); }
